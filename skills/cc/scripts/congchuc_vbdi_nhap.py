@@ -429,6 +429,23 @@ def ensure_unit(page, home_url: str, unit: str) -> None:
     print("[!!] Không tìm thấy ô chọn đơn vị ở trang chủ — kiểm tra lại đơn vị trước khi ghi.")
 
 
+def _select_telerik_combobox(page, input_selector: str, value: str, label: str, fallback_xpath: str = "") -> None:
+    """Chọn giá trị trong Telerik RadComboBox theo input selector."""
+    combo_input = page.locator(input_selector).first
+    if not combo_input.count() and fallback_xpath:
+        combo_input = page.locator(fallback_xpath).first
+    combo_input.click()
+    combo_input.fill(value)
+    page.wait_for_timeout(800)
+    rcb_item = page.locator("li.rcbItem", has_text=value).first
+    if rcb_item.count():
+        rcb_item.click()
+    else:
+        page.locator(f"text={value}").last.click()
+    page.wait_for_timeout(500)
+    print(f"[ok] {label}: {value} (qua combobox).")
+
+
 def select_doc_type(page, doc_type: str = DEFAULT_DOC_TYPE) -> None:
     """Chọn loại văn bản trên trang Nhập văn bản dự thảo (select hoặc Telerik combobox)."""
     needle = doc_type.strip().lower()
@@ -443,21 +460,33 @@ def select_doc_type(page, doc_type: str = DEFAULT_DOC_TYPE) -> None:
         except Exception:
             pass
 
-    combo_input = page.locator("input[id$='ddlLoaiVanBan_Input']").first
-    if not combo_input.count():
-        combo_input = page.locator(
-            "xpath=//*[contains(normalize-space(),'Tên loại văn bản')]/following::input[1]"
-        ).first
-    combo_input.click()
-    combo_input.fill(doc_type)
+    _select_telerik_combobox(
+        page,
+        "input[id$='ddlLoaiVanBan_Input']",
+        doc_type,
+        "Loại văn bản",
+        fallback_xpath="xpath=//*[contains(normalize-space(),'Tên loại văn bản')]/following::input[1]",
+    )
+
+
+def link_van_ban_den(page, so_vb: str) -> None:
+    """Liên kết văn bản đến vào dự thảo (AutoLienKetVanBan + nút Thêm)."""
+    auto_input = page.locator("input[id$='AutoLienKetVanBan_Input']").first
+    if not auto_input.count():
+        print("[!!] Không thấy ô Văn bản liên kết (AutoLienKetVanBan_Input).", file=sys.stderr)
+        return
+    auto_input.click()
+    auto_input.fill(so_vb)
     page.wait_for_timeout(1000)
-    rcb_item = page.locator("li.rcbItem", has_text=doc_type).first
-    if rcb_item.count():
-        rcb_item.click()
-    else:
-        page.locator(f"text={doc_type}").last.click()
-    page.wait_for_timeout(800)
-    print(f"[ok] Loại văn bản: {doc_type} (qua combobox).")
+    item = page.locator("li.racItem, li.rcbItem", has_text=so_vb).first
+    if item.count():
+        item.click()
+        page.wait_for_timeout(500)
+    add_btn = page.locator("[id$='addDSVanBanLienKet_input'], [id*='addDSVanBanLienKet']").first
+    if add_btn.count():
+        add_btn.click()
+        page.wait_for_timeout(1000)
+    print(f"[ok] Đã liên kết văn bản đến: {so_vb}.")
 
 
 def fill_field_by_label(
@@ -543,6 +572,10 @@ def submit_draft(
     unit: str = DEFAULT_DON_VI,
     date_parts: dict | None = None,
     ngay_override: str = "",
+    do_khan: str = "",
+    nguoi_ky: str = "",
+    lien_ket: str = "",
+    phieu_trinh_path: Path | None = None,
     save: bool = False,
 ) -> int:
     """Điền form tabid=1119, in bản xem trước và chỉ bấm 'Ghi lại' khi save=True."""
@@ -561,6 +594,13 @@ def submit_draft(
         set_doc_date(page, ngay)
 
     select_doc_type(page, doc_type)
+    if do_khan:
+        _select_telerik_combobox(page, "input[id$='ddlDoKhan_Input']", do_khan, "Độ khẩn")
+    if nguoi_ky:
+        _select_telerik_combobox(page, "input[id$='ddlNguoiKy_Input']", nguoi_ky, "Người ký")
+    if lien_ket:
+        link_van_ban_den(page, lien_ket)
+
     fill_field_by_label(page, "Trích yếu", trich_yeu, field_type="textarea", fallback_selector="[id$='txtTrichYeu']")
 
     upload_input = page.locator("input[id$='radAsyncUploadfile0'], input.ruFileInput").first
@@ -575,13 +615,30 @@ def submit_draft(
     page.wait_for_timeout(4000)
     print("[ok] Đã tải file lên, trang ghi nhận đính kèm.")
 
+    if phieu_trinh_path is not None:
+        pt_input = page.locator("input[id$='radAsyncUploadPTfile0']").first
+        if not pt_input.count():
+            print("Lỗi: không thấy ô tải Tệp nội dung phiếu trình.", file=sys.stderr)
+            return 1
+        pt_input.set_input_files(str(phieu_trinh_path))
+        page.wait_for_timeout(3000)
+        print(f"[ok] Đã tải tệp phiếu trình: {phieu_trinh_path.name}.")
+
     print("\n===== BẢN XEM TRƯỚC (chưa ghi) =====")
     print(f"Đơn vị: {unit}")
     print(f"Mã tài liệu: {ma_tai_lieu or '(trang tự điền)'}")
     print(f"Ngày tháng văn bản: {ngay or '(trang tự điền)'} ({ngay_note})")
     print(f"Loại văn bản: {doc_type}")
+    if do_khan:
+        print(f"Độ khẩn: {do_khan}")
+    if nguoi_ky:
+        print(f"Người ký: {nguoi_ky}")
+    if lien_ket:
+        print(f"Văn bản liên kết: {lien_ket}")
     print(f"Trích yếu: {trich_yeu}")
     print(f"File PDF: {pdf_path.name} ({pages} trang)")
+    if phieu_trinh_path is not None:
+        print(f"Phiếu trình: {phieu_trinh_path.name}")
 
     if not save:
         print("\n[!!] DỪNG TRƯỚC GHI LẠI. Chạy lại với --save để bấm 'Ghi lại' thật.")
@@ -821,6 +878,205 @@ def scrape_recipients_on_chuyen_page(page) -> tuple[list[str], dict[str, list[st
     return phong_ban, nguoi_dung
 
 
+def list_drafts_1307(page, base_url: str, tab_name: str = "Chưa xử lý") -> list[dict]:
+    """Liệt kê văn bản dự thảo trên Sổ văn bản cá nhân (tabid=1307)."""
+    url_1307 = f"{base_url}/Default.aspx?tabid=1307"
+    page.goto(url_1307, wait_until="domcontentloaded", timeout=45000)
+    page.wait_for_timeout(1500)
+
+    if tab_name and tab_name != "Chưa xử lý":
+        tab = page.locator("a.rtsLink", has_text=tab_name).first
+        if tab.count():
+            tab.click()
+            try:
+                page.wait_for_load_state("networkidle", timeout=15000)
+            except Exception:
+                pass
+            page.wait_for_timeout(1500)
+
+    drafts: list[dict] = []
+    for row in page.locator("tr.rgRow, tr.rgAltRow").all():
+        try:
+            if not row.is_visible():
+                continue
+        except Exception:
+            pass
+        cells = [" ".join((td.inner_text() or "").split()) for td in row.locator("td").all()]
+        non_empty = [c for c in cells if c]
+        if not non_empty:
+            continue
+        ma_link = row.locator("a[id*='lbMaTaiLieu']").first
+        ma = " ".join((ma_link.inner_text() or "").split()) if ma_link.count() else (non_empty[1] if len(non_empty) > 1 else "")
+        drafts.append(
+            {
+                "stt": non_empty[0] if non_empty else "",
+                "ma_tai_lieu": ma,
+                "nguoi_soan": non_empty[2] if len(non_empty) > 2 else "",
+                "don_vi_soan": non_empty[3] if len(non_empty) > 3 else "",
+                "trich_yeu": non_empty[4] if len(non_empty) > 4 else "",
+                "ngay_van_ban": non_empty[5] if len(non_empty) > 5 else "",
+            }
+        )
+    return drafts
+
+
+def view_quy_trinh_1307(page, base_url: str, ma_tai_lieu: str = "", tab_name: str = "Chưa xử lý") -> list[str]:
+    """Mở popup quá trình xử lý (btnQuyTrinh) của văn bản trên tabid=1307."""
+    url_1307 = f"{base_url}/Default.aspx?tabid=1307"
+    page.goto(url_1307, wait_until="domcontentloaded", timeout=45000)
+    page.wait_for_timeout(1500)
+
+    if tab_name and tab_name != "Chưa xử lý":
+        tab = page.locator("a.rtsLink", has_text=tab_name).first
+        if tab.count():
+            tab.click()
+            try:
+                page.wait_for_load_state("networkidle", timeout=15000)
+            except Exception:
+                pass
+            page.wait_for_timeout(1500)
+
+    target_row = (
+        page.locator("tr.rgRow, tr.rgAltRow").filter(has_text=ma_tai_lieu).first
+        if ma_tai_lieu
+        else page.locator("tr.rgRow, tr.rgAltRow").first
+    )
+    if not target_row.count():
+        raise RuntimeError(f"Không tìm thấy văn bản '{ma_tai_lieu or 'đầu tiên'}' trên tabid=1307 ({tab_name}).")
+
+    qt_btn = target_row.locator("input[id*='btnQuyTrinh']").first
+    if not qt_btn.count():
+        raise RuntimeError("Không thấy nút Xem quá trình (btnQuyTrinh) trên dòng văn bản.")
+
+    qt_btn.click()
+    page.wait_for_timeout(2000)
+
+    lines: list[str] = []
+    for frame in getattr(page, "frames", [])[1:]:
+        try:
+            body_text = (frame.locator("body").inner_text() or "").strip()
+            if body_text:
+                lines.extend([ln.strip() for ln in body_text.splitlines() if ln.strip()])
+        except Exception:
+            pass
+    if not lines:
+        rw = page.locator(".RadWindow, .rwWindowContent").first
+        if rw.count():
+            txt = (rw.inner_text() or "").strip()
+            lines.extend([ln.strip() for ln in txt.splitlines() if ln.strip()])
+    return lines
+
+
+def update_draft_1307(
+    page,
+    *,
+    base_url: str,
+    ma_tai_lieu: str,
+    pdf_path: Path,
+    pages: int,
+    trich_yeu: str,
+    doc_type: str = DEFAULT_DOC_TYPE,
+    date_parts: dict | None = None,
+    ngay_override: str = "",
+    save: bool = False,
+) -> int:
+    """Mở dự thảo đã lưu từ tabid=1307, cập nhật nội dung/file và chỉ bấm Ghi lại khi save=True."""
+    chosen_ma = open_draft_from_1307(page, base_url, ma_tai_lieu)
+    default_ngay = read_field_value(page, "Ngày tháng văn bản", fallback_selector="[id$='dtpNgaySoan_dateInput']")
+    ngay, ngay_note = resolve_doc_date(date_parts, override_date=ngay_override, default_page_date=default_ngay)
+    if ngay and ngay != default_ngay:
+        set_doc_date(page, ngay)
+
+    if doc_type:
+        select_doc_type(page, doc_type)
+    if trich_yeu:
+        fill_field_by_label(page, "Trích yếu", trich_yeu, field_type="textarea", fallback_selector="[id$='txtTrichYeu']")
+
+    upload_input = page.locator("input[id$='radAsyncUploadfile0'], input.ruFileInput").first
+    if upload_input.count():
+        upload_input.set_input_files(str(pdf_path))
+    else:
+        file_inputs = page.locator("input[type=file]").all()
+        if not file_inputs:
+            print("Lỗi: không thấy ô chọn file trên trang.", file=sys.stderr)
+            return 1
+        file_inputs[0].set_input_files(str(pdf_path))
+    page.wait_for_timeout(3000)
+
+    print("\n===== BẢN XEM TRƯỚC CẬP NHẬT (chưa ghi) =====")
+    print(f"Mã tài liệu: {chosen_ma}")
+    print(f"Ngày tháng văn bản: {ngay} ({ngay_note})")
+    print(f"Loại văn bản: {doc_type}")
+    print(f"Trích yếu: {trich_yeu}")
+    print(f"File PDF: {pdf_path.name} ({pages} trang)")
+
+    if not save:
+        print("\n[!!] DỪNG TRƯỚC GHI LẠI. Chạy lại với --save để cập nhật thật.")
+        return 0
+
+    save_btn = page.locator("[id$='btnSave']").first
+    if not save_btn.count():
+        save_btn = page.get_by_role("button", name="Ghi lại").first
+    save_btn.click()
+    try:
+        page.wait_for_load_state("networkidle", timeout=15000)
+    except Exception:
+        pass
+    page.wait_for_timeout(2000)
+    print(f"[ok] Đã cập nhật dự thảo {chosen_ma}!")
+    return 0
+
+
+def cancel_draft_1307(page, base_url: str, ma_tai_lieu: str = "", *, confirm_cancel: bool = False) -> int:
+    """Mở dự thảo từ tabid=1307 và hủy (btnHuy) khi có --confirm-cancel."""
+    chosen_ma = open_draft_from_1307(page, base_url, ma_tai_lieu)
+    trich_yeu = read_field_value(page, "Trích yếu", fallback_selector="[id$='txtTrichYeu']")
+    print("\n===== XEM TRƯỚC HỦY DỰ THẢO =====")
+    print(f"Mã tài liệu: {chosen_ma}")
+    print(f"Trích yếu: {trich_yeu or '(không rõ)'}")
+
+    if not confirm_cancel:
+        print("\n[!!] DỪNG TRƯỚC KHI HỦY. Chạy lại với --confirm-cancel để bấm 'Huỷ' thật.")
+        return 0
+
+    cancel_btn = page.locator("[id$='btnHuy']").first
+    if not cancel_btn.count():
+        print("Lỗi: không thấy nút Huỷ ([id$='btnHuy']) trên trang.", file=sys.stderr)
+        return 3
+
+    def _accept_dialog(dialog):
+        try:
+            dialog.accept()
+        except Exception:
+            pass
+
+    page.on("dialog", _accept_dialog)
+    cancel_btn.click()
+    page.wait_for_timeout(1500)
+
+    rw = page.locator(".rwDialogPopup, .rwDialog")
+    if rw.count():
+        ok_btn = page.locator(".rwDialogPopup a.rwPopupButton, .rwDialog button, .rwDialog input[type=button]").filter(
+            has_text="OK"
+        ).first
+        if not ok_btn.count():
+            ok_btn = page.locator(".rwPopupButton").first
+        if ok_btn.count():
+            try:
+                with page.expect_navigation(wait_until="domcontentloaded", timeout=30000):
+                    ok_btn.click()
+            except Exception:
+                ok_btn.click()
+            try:
+                page.wait_for_load_state("networkidle", timeout=15000)
+            except Exception:
+                pass
+            page.wait_for_timeout(1500)
+
+    print(f"[ok] Đã hủy dự thảo {chosen_ma}!")
+    return 0
+
+
 def click_final_chuyen(page) -> bool:
     """Bấm nút 'Chuyển' cuối cùng trên trang VBDen_Chuyen."""
     final_btn = page.locator("[id$='btnChuyen']").first
@@ -845,19 +1101,38 @@ def click_final_chuyen(page) -> bool:
     return True
 
 
-def select_nguoi_nhan(
+def _fill_row_but_phe(row, but_phe: str) -> None:
+    """Điền cột Bút phê xử lý trên dòng người nhận/phòng ban nếu có."""
+    if not but_phe:
+        return
+    note_input = row.locator("input[type=text], textarea").first
+    if note_input.count():
+        note_input.fill(but_phe)
+
+
+def _check_role_on_row(row, role_key: str, label: str, but_phe: str = "") -> bool:
+    """Tích checkbox đúng vai trò trên 1 dòng và điền bút phê nếu có."""
+    onclick_token, cb_index, role_label = ROLE_ONCLICK_KEYS[role_key]
+    cb = row.locator(f"input[type=checkbox][onclick*='{onclick_token}']").first
+    if not cb.count():
+        cb = row.locator("input[type=checkbox]").nth(cb_index)
+    if not cb.count():
+        print(f"Lỗi: không thấy ô tích {role_label} cho '{label}'.", file=sys.stderr)
+        return False
+    if not cb.is_checked():
+        cb.check()
+    _fill_row_but_phe(row, but_phe)
+    return bool(cb.is_checked())
+
+
+def select_multiple_recipients(
     page,
-    phong_ban: str = "",
-    nguoi_nhan: str = "",
-    vai_tro: str = "chutri",
+    recipients: list[tuple[str, str, str]],
+    *,
+    but_phe: str = "",
     confirm_chuyen: bool = False,
 ) -> bool:
-    """Trên trang Chuyển: chọn tab Người nhận, tích Chủ trì/Phối hợp/Thông báo cho phòng ban hoặc cá nhân."""
-    role_key = vai_tro.strip().lower()
-    if role_key not in ROLE_ONCLICK_KEYS:
-        raise ValueError(f"Vai trò không hợp lệ: {vai_tro} (chọn: chutri, phoihop, thongbao)")
-    onclick_token, cb_index, role_label = ROLE_ONCLICK_KEYS[role_key]
-
+    """Chọn nhiều người/phòng ban với nhiều vai trò + Bút phê trên trang VBDen_Chuyen."""
     tab = page.locator("a.rtsLink", has_text="Người nhận").first
     if not tab.count():
         print("Lỗi: không thấy tab 'Người nhận' trên trang Chuyển.", file=sys.stderr)
@@ -865,72 +1140,82 @@ def select_nguoi_nhan(
     tab.click()
     page.wait_for_timeout(1000)
 
-    if not nguoi_nhan:
-        if not phong_ban:
-            print("Lỗi: cần truyền ít nhất --phong-ban hoặc --nguoi-nhan.", file=sys.stderr)
-            return False
-        dept_row = page.locator("[id*='grdPhongBan'] tr.rgRow, [id*='grdPhongBan'] tr.rgAltRow").filter(
-            has_text=phong_ban
+    expanded_depts: set[str] = set()
+    summary_lines: list[str] = []
+
+    for phong_ban, nguoi_nhan, vai_tro in recipients:
+        role_key = vai_tro.strip().lower()
+        if role_key not in ROLE_ONCLICK_KEYS:
+            raise ValueError(f"Vai trò không hợp lệ: {vai_tro} (chọn: chutri, phoihop, thongbao)")
+        _, _, role_label = ROLE_ONCLICK_KEYS[role_key]
+
+        if not nguoi_nhan:
+            if not phong_ban:
+                print("Lỗi: cần truyền ít nhất phòng ban hoặc người nhận.", file=sys.stderr)
+                return False
+            dept_row = page.locator("[id*='grdPhongBan'] tr.rgRow, [id*='grdPhongBan'] tr.rgAltRow").filter(
+                has_text=phong_ban
+            ).first
+            if not dept_row.count():
+                print(f"Lỗi: không thấy phòng ban '{phong_ban}' trong grdPhongBan.", file=sys.stderr)
+                return False
+            if not _check_role_on_row(dept_row, role_key, phong_ban, but_phe):
+                return False
+            summary_lines.append(f"Phòng ban ({role_label}): {phong_ban} (checked=True)")
+            continue
+
+        if phong_ban and phong_ban not in expanded_depts:
+            group_row = page.locator("tr.rgGroupHeader", has_text=phong_ban).first
+            if not group_row.count():
+                print(f"Lỗi: không thấy phòng ban '{phong_ban}' trong danh sách Người nhận.", file=sys.stderr)
+                return False
+            expand_btn = group_row.locator("input.rgExpand").first
+            if expand_btn.count():
+                expand_btn.click()
+                page.wait_for_timeout(1200)
+            expanded_depts.add(phong_ban)
+
+        person_row = page.locator("[id*='grdNguoiDung'] tr.rgRow, [id*='grdNguoiDung'] tr.rgAltRow").filter(
+            has_text=nguoi_nhan
         ).first
-        if not dept_row.count():
-            print(f"Lỗi: không thấy phòng ban '{phong_ban}' trong grdPhongBan.", file=sys.stderr)
+        if not person_row.count():
+            person_row = page.locator("tr.rgRow, tr.rgAltRow").filter(has_text=nguoi_nhan).first
+        if not person_row.count():
+            print(f"Lỗi: không thấy người nhận '{nguoi_nhan}' sau khi mở rộng phòng ban.", file=sys.stderr)
             return False
-        cb = dept_row.locator(f"input[type=checkbox][onclick*='{onclick_token}']").first
-        if not cb.count():
-            cb = dept_row.locator("input[type=checkbox]").nth(cb_index)
-        if not cb.is_checked():
-            cb.check()
-            page.wait_for_timeout(500)
-        checked = cb.is_checked()
-        print(f"[ok] Đã tích {role_label} cho phòng ban '{phong_ban}' (checked={checked}).")
-        print("\n===== TRẠNG THÁI CHUYỂN =====")
-        print("Tab: Người nhận")
-        print(f"Phòng ban ({role_label}): {phong_ban} (checked={checked})")
-        if not confirm_chuyen:
-            print("[!!] DỪNG Ở TRANG CHỌN NGƯỜI NHẬN — chưa ấn nút 'Chuyển' cuối cùng.")
-            return checked
-        return click_final_chuyen(page) if checked else False
 
-    if phong_ban:
-        group_row = page.locator("tr.rgGroupHeader", has_text=phong_ban).first
-        if not group_row.count():
-            print(f"Lỗi: không thấy phòng ban '{phong_ban}' trong danh sách Người nhận.", file=sys.stderr)
+        if not _check_role_on_row(person_row, role_key, nguoi_nhan, but_phe):
             return False
-        expand_btn = group_row.locator("input.rgExpand").first
-        if expand_btn.count():
-            expand_btn.click()
-            page.wait_for_timeout(1500)
-        print(f"[ok] Đã mở rộng phòng ban: {phong_ban}.")
+        summary_lines.append(f"{role_label}: {nguoi_nhan} ({phong_ban or 'không lọc phòng'}) (checked=True)")
 
-    person_row = page.locator("[id*='grdNguoiDung'] tr.rgRow, [id*='grdNguoiDung'] tr.rgAltRow").filter(
-        has_text=nguoi_nhan
-    ).first
-    if not person_row.count():
-        person_row = page.locator("tr.rgRow, tr.rgAltRow").filter(has_text=nguoi_nhan).first
-    if not person_row.count():
-        print(f"Lỗi: không thấy người nhận '{nguoi_nhan}' sau khi mở rộng phòng ban.", file=sys.stderr)
-        return False
-
-    role_cb = person_row.locator(f"input[type=checkbox][onclick*='{onclick_token}']").first
-    if not role_cb.count():
-        role_cb = person_row.locator("input[type=checkbox]").nth(cb_index)
-    if not role_cb.count():
-        print(f"Lỗi: không thấy ô tích {role_label} cho '{nguoi_nhan}'.", file=sys.stderr)
-        return False
-
-    if not role_cb.is_checked():
-        role_cb.check()
-        page.wait_for_timeout(500)
-    checked = role_cb.is_checked()
-    print(f"[ok] Đã tích {role_label} cho '{nguoi_nhan}' (checked={checked}).")
     print("\n===== TRẠNG THÁI CHUYỂN =====")
     print("Tab: Người nhận")
-    print(f"Phòng ban: {phong_ban or '(không lọc)'}")
-    print(f"{role_label}: {nguoi_nhan} (checked={checked})")
+    for line in summary_lines:
+        print(line)
+    if but_phe:
+        print(f"Bút phê: {but_phe}")
+
     if not confirm_chuyen:
         print("[!!] DỪNG Ở TRANG CHỌN NGƯỜI NHẬN — chưa ấn nút 'Chuyển' cuối cùng.")
-        return checked
-    return click_final_chuyen(page) if checked else False
+        return True
+    return click_final_chuyen(page)
+
+
+def select_nguoi_nhan(
+    page,
+    phong_ban: str = "",
+    nguoi_nhan: str = "",
+    vai_tro: str = "chutri",
+    but_phe: str = "",
+    confirm_chuyen: bool = False,
+) -> bool:
+    """Chọn 1 người nhận hoặc phòng ban trên trang Chuyển."""
+    return select_multiple_recipients(
+        page,
+        [(phong_ban, nguoi_nhan, vai_tro)],
+        but_phe=but_phe,
+        confirm_chuyen=confirm_chuyen,
+    )
 
 
 def select_nguoi_nhan_chu_tri(page, phong_ban: str, nguoi_nhan: str) -> bool:
@@ -1003,6 +1288,23 @@ def _run_authenticated_session(pw, cfg: dict, args: argparse.Namespace, work_fn)
         browser.close()
 
 
+def _build_recipient_specs(args: argparse.Namespace, unit_entry: dict) -> list[tuple[str, str, str]]:
+    """Tổng hợp danh sách (phòng ban, người nhận, vai trò) từ --nguoi-nhan, --phoihop, --thongbao."""
+    specs: list[tuple[str, str, str]] = []
+    if args.phong_ban or args.nguoi_nhan:
+        pb, nn = resolve_recipient_from_cache(unit_entry, args.phong_ban, args.nguoi_nhan)
+        specs.append((pb, nn, args.vai_tro))
+
+    for role_name, raw_items in (("phoihop", args.phoihop), ("thongbao", args.thongbao)):
+        for item in raw_items or []:
+            for part in item.split(","):
+                name = part.strip()
+                if name:
+                    pb, nn = resolve_recipient_from_cache(unit_entry, args.phong_ban, name)
+                    specs.append((pb, nn, role_name))
+    return specs
+
+
 def run_playwright_flow(args: argparse.Namespace, info: dict, trich_yeu: str, cfg: dict) -> int:
     """Khởi chạy Playwright, xác thực phiên, chọn đơn vị và nhập/chuyển văn bản dự thảo."""
     from playwright.sync_api import sync_playwright
@@ -1013,7 +1315,7 @@ def run_playwright_flow(args: argparse.Namespace, info: dict, trich_yeu: str, cf
     def _work(page, base_url: str, unit: str) -> int:
         cache_data = load_recipients_cache(cache_path)
         unit_entry = cache_data.get(str(unit), {})
-        phong_ban, nguoi_nhan = resolve_recipient_from_cache(unit_entry, args.phong_ban, args.nguoi_nhan)
+        specs = _build_recipient_specs(args, unit_entry)
 
         if args.list_recipients or args.refresh_recipients:
             if args.refresh_recipients or not unit_entry:
@@ -1022,10 +1324,37 @@ def run_playwright_flow(args: argparse.Namespace, info: dict, trich_yeu: str, cf
                     return 3
                 depts, users = scrape_recipients_on_chuyen_page(page)
                 unit_entry = update_unit_recipients_cache(cache_path, unit, depts, users)
-                phong_ban, nguoi_nhan = resolve_recipient_from_cache(unit_entry, args.phong_ban, args.nguoi_nhan)
+                specs = _build_recipient_specs(args, unit_entry)
             if args.list_recipients and not (args.chuyen_from_1307 or args.save):
                 print(json.dumps({"unit": unit, **unit_entry}, ensure_ascii=False, indent=2))
                 return 0
+
+        if args.list_drafts:
+            drafts = list_drafts_1307(page, base_url, args.tab)
+            print(json.dumps({"unit": unit, "tab": args.tab, "drafts": drafts}, ensure_ascii=False, indent=2))
+            return 0
+
+        if args.quy_trinh:
+            steps = view_quy_trinh_1307(page, base_url, args.ma_tai_lieu, args.tab)
+            print(json.dumps({"unit": unit, "ma_tai_lieu": args.ma_tai_lieu, "steps": steps}, ensure_ascii=False, indent=2))
+            return 0
+
+        if args.cancel_draft:
+            return cancel_draft_1307(page, base_url, args.ma_tai_lieu, confirm_cancel=args.confirm_cancel)
+
+        if args.update_draft:
+            return update_draft_1307(
+                page,
+                base_url=base_url,
+                ma_tai_lieu=args.ma_tai_lieu,
+                pdf_path=Path(info["pdf"]),
+                pages=info["pages"],
+                trich_yeu=trich_yeu,
+                doc_type=doc_type,
+                date_parts=info.get("ngay_van_ban_parts"),
+                ngay_override=args.ngay,
+                save=args.save,
+            )
 
         if args.chuyen_from_1307:
             open_draft_from_1307(page, base_url, args.ma_tai_lieu)
@@ -1034,11 +1363,14 @@ def run_playwright_flow(args: argparse.Namespace, info: dict, trich_yeu: str, cf
             if not unit_entry:
                 depts, users = scrape_recipients_on_chuyen_page(page)
                 unit_entry = update_unit_recipients_cache(cache_path, unit, depts, users)
-                phong_ban, nguoi_nhan = resolve_recipient_from_cache(unit_entry, args.phong_ban, args.nguoi_nhan)
-            if phong_ban or nguoi_nhan:
-                return 0 if select_nguoi_nhan(page, phong_ban, nguoi_nhan, args.vai_tro, args.confirm_chuyen) else 3
+                specs = _build_recipient_specs(args, unit_entry)
+            if specs:
+                return 0 if select_multiple_recipients(
+                    page, specs, but_phe=args.but_phe, confirm_chuyen=args.confirm_chuyen
+                ) else 3
             return 0
 
+        pt_path = Path(args.phieu_trinh) if args.phieu_trinh else None
         rc = submit_draft(
             page,
             base_url=base_url,
@@ -1049,17 +1381,23 @@ def run_playwright_flow(args: argparse.Namespace, info: dict, trich_yeu: str, cf
             unit=unit,
             date_parts=info.get("ngay_van_ban_parts"),
             ngay_override=args.ngay,
+            do_khan=args.do_khan,
+            nguoi_ky=args.nguoi_ky,
+            lien_ket=args.lien_ket,
+            phieu_trinh_path=pt_path,
             save=args.save,
         )
-        if rc == 0 and args.save and (args.chuyen or phong_ban or nguoi_nhan):
+        if rc == 0 and args.save and (args.chuyen or specs):
             if not click_chuyen_and_confirm(page):
                 return 3
             if not unit_entry:
                 depts, users = scrape_recipients_on_chuyen_page(page)
                 unit_entry = update_unit_recipients_cache(cache_path, unit, depts, users)
-                phong_ban, nguoi_nhan = resolve_recipient_from_cache(unit_entry, args.phong_ban, args.nguoi_nhan)
-            if phong_ban or nguoi_nhan:
-                return 0 if select_nguoi_nhan(page, phong_ban, nguoi_nhan, args.vai_tro, args.confirm_chuyen) else 3
+                specs = _build_recipient_specs(args, unit_entry)
+            if specs:
+                return 0 if select_multiple_recipients(
+                    page, specs, but_phe=args.but_phe, confirm_chuyen=args.confirm_chuyen
+                ) else 3
         return rc
 
     with _browser_lock_if_available(), sync_playwright() as pw:
@@ -1100,13 +1438,20 @@ def build_parser() -> argparse.ArgumentParser:
     )
     ap.add_argument("--ma-tai-lieu", default="", help="Mã tài liệu cần chọn khi dùng --chuyen-from-1307 (vd: 1430/DT-SNQN)")
     ap.add_argument("--phong-ban", default="", help="Phòng ban cần mở rộng ở tab Người nhận (vd: Phòng Tổ chức hành chính)")
-    ap.add_argument("--nguoi-nhan", default="", help="Tên người nhận (hỗ trợ khớp gần đúng/không dấu từ cache)")
+    ap.add_argument("--nguoi-nhan", default="", help="Tên người nhận chính (hỗ trợ khớp gần đúng/không dấu từ cache)")
     ap.add_argument(
         "--vai-tro",
         choices=["chutri", "phoihop", "thongbao"],
         default="chutri",
-        help="Vai trò khi chuyển (mặc định: chutri)",
+        help="Vai trò của --nguoi-nhan (mặc định: chutri)",
     )
+    ap.add_argument("--phoihop", action="append", default=[], help="Thêm người Phối hợp (lặp cờ hoặc cách nhau bằng dấu phẩy)")
+    ap.add_argument("--thongbao", action="append", default=[], help="Thêm người nhận Thông báo (lặp cờ hoặc cách nhau bằng dấu phẩy)")
+    ap.add_argument("--but-phe", default="", help="Nội dung Bút phê xử lý khi chuyển")
+    ap.add_argument("--do-khan", default="", help="Độ khẩn (tùy chọn, vd: Thường, Khẩn)")
+    ap.add_argument("--nguoi-ky", default="", help="Người ký văn bản (tùy chọn)")
+    ap.add_argument("--lien-ket", default="", help="Số văn bản đến liên kết trả lời (tùy chọn)")
+    ap.add_argument("--phieu-trinh", default="", help="Đường dẫn file Tệp nội dung phiếu trình (tùy chọn)")
     ap.add_argument(
         "--confirm-chuyen",
         action="store_true",
@@ -1117,6 +1462,16 @@ def build_parser() -> argparse.ArgumentParser:
         "--refresh-recipients",
         action="store_true",
         help="Quét lại phòng ban/người nhận từ cổng và cập nhật recipients_cache.json",
+    )
+    ap.add_argument("--list-drafts", action="store_true", help="Liệt kê văn bản dự thảo trên Sổ văn bản cá nhân (tabid=1307)")
+    ap.add_argument("--tab", default="Chưa xử lý", help="Tab trên tabid=1307 (Chưa xử lý | Đã xử lý | Đã phát hành)")
+    ap.add_argument("--quy-trinh", action="store_true", help="Xem quá trình xử lý của văn bản trên tabid=1307")
+    ap.add_argument("--update-draft", action="store_true", help="Cập nhật dự thảo đã lưu trên tabid=1307 (cần file + --ma-tai-lieu)")
+    ap.add_argument("--cancel-draft", action="store_true", help="Hủy dự thảo nháp trên tabid=1307 (mặc định xem trước)")
+    ap.add_argument(
+        "--confirm-cancel",
+        action="store_true",
+        help="BẤM nút 'Huỷ' thật khi dùng --cancel-draft (mặc định dừng lại, không hủy)",
     )
     return ap
 
@@ -1134,7 +1489,14 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps({"unit": unit, **entry}, ensure_ascii=False, indent=2))
             return 0
 
-    if args.chuyen_from_1307 or args.list_recipients or args.refresh_recipients:
+    if (
+        args.chuyen_from_1307
+        or args.list_recipients
+        or args.refresh_recipients
+        or args.list_drafts
+        or args.quy_trinh
+        or args.cancel_draft
+    ):
         try:
             return run_playwright_flow(args, {"pdf": "", "pages": 0}, "", cfg)
         except Exception as exc:

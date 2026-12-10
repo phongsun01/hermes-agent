@@ -13,6 +13,13 @@ import datetime
 sys.path.append(os.path.dirname(os.path.abspath(__file__)))
 from congvan_status import load_state, save_state, update_status
 from lock_playwright import launch_browser_locked
+from congchuc_vbdi_nhap import (
+    _strip_accents,
+    get_recipients_cache_path,
+    load_recipients_cache,
+    resolve_recipient_from_cache,
+    select_multiple_recipients,
+)
 
 
 _hermes_home = os.environ.get("HERMES_HOME", os.path.expanduser("~/.hermes"))
@@ -42,6 +49,53 @@ DEFAULT_UNIT = UNITS[0] if UNITS else "2256"
 # Create log/output directory
 OUTPUT_DIR = os.path.join(_hermes_home, "cron", "cong-van-den", "action_logs")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
+
+def resolve_chuyen_target(extra_args: str, unit_entry: dict) -> tuple[str, str, str]:
+    """Phân tách (phòng_ban, người_nhận, bút_phê) từ chuỗi tham số dựa trên recipients_cache.json."""
+    raw = (extra_args or "").strip()
+    if not raw:
+        return "", "", "Kính chuyển xử lý."
+
+    if "|" in raw:
+        target_part, but_phe = [x.strip() for x in raw.split("|", 1)]
+        but_phe = but_phe or "Kính chuyển xử lý."
+        pb, nn = _match_target_in_cache(target_part, unit_entry)
+        return pb, nn, but_phe
+
+    words = raw.split()
+    if unit_entry:
+        for k in range(len(words), 0, -1):
+            candidate = " ".join(words[:k])
+            pb, nn = _match_target_in_cache(candidate, unit_entry, strict_only=True)
+            if pb or nn:
+                but_phe = " ".join(words[k:]).strip() or "Kính chuyển xử lý."
+                return pb, nn, but_phe
+
+    target_part = words[0]
+    but_phe = " ".join(words[1:]).strip() or "Kính chuyển xử lý."
+    return target_part, "", but_phe
+
+
+def _match_target_in_cache(query: str, unit_entry: dict, *, strict_only: bool = False) -> tuple[str, str]:
+    """Thử khớp query với phòng ban hoặc người nhận trong unit_entry."""
+    if not unit_entry or not query.strip():
+        return ("" if strict_only else query.strip()), ""
+
+    # Thử khớp người nhận trước (hỗ trợ tên ngắn không dấu như mactuananh, quynh)
+    _, person = resolve_recipient_from_cache(unit_entry, "", query)
+    nguoi_dung = unit_entry.get("nguoi_dung") or {}
+    for dept, members in nguoi_dung.items():
+        if person in members:
+            return dept, person
+
+    # Thử khớp phòng ban
+    dept, _ = resolve_recipient_from_cache(unit_entry, query, "")
+    all_depts = list(dict.fromkeys([*(unit_entry.get("phong_ban") or []), *nguoi_dung.keys()]))
+    if dept in all_depts:
+        return dept, ""
+
+    return ("" if strict_only else query.strip()), ""
+
 
 def notify_result(message, image_path=None):
     """Deliver result notification using the Zalo delivery system if available."""
@@ -426,12 +480,12 @@ def execute_action(action_type, so_den, extra_args):
                 notify_result(f"✅ Đã KẾT THÚC thành công văn bản #{so_den} trên cổng thông tin.\nLý do: {reason}{extra_warn}", screenshot_done)
                 
             elif action_type == "chuyen":
-                # Parse parameters: chuyen <so_den> <phong_ban> [but_phe]
-                # default kieu_chuyen is chutri (checkbox index 0)
-                parts = extra_args.split(" ", 1)
-                target_pb = parts[0].strip()
-                but_phe = parts[1].strip() if len(parts) > 1 else "Kính chuyển xử lý."
-                
+                # Parse parameters: chuyen <so_den> "<đơn_vị_hoặc_người_nhận> [| bút_phê]"
+                cache_path = get_recipients_cache_path(_hermes_home)
+                unit_entry = load_recipients_cache(cache_path).get(str(DEFAULT_UNIT), {})
+                target_pb, target_person, but_phe = resolve_chuyen_target(extra_args, unit_entry)
+                target_label = f"{target_person} ({target_pb})" if target_person else target_pb
+
                 # Find "Chuyển" menu item
                 menu_link = None
                 for a in page.query_selector_all("a.rmLink"):
@@ -440,41 +494,54 @@ def execute_action(action_type, so_den, extra_args):
                         break
                 if not menu_link:
                     raise Exception("Không tìm thấy tùy chọn 'Chuyển' trong menu xử lý.")
-                    
+
                 menu_link.click()
                 page.wait_for_timeout(4000)
                 page.wait_for_selector('textarea[id$="txtButPheChung"]', timeout=8000)
-                
+
                 # Fill opinion
                 page.fill('textarea[id$="txtButPheChung"]', but_phe)
-                
-                # Find room in grdPhongBan
-                pb_rows = page.query_selector_all('div[id$="grdPhongBan"] table.rgMasterTable > tbody > tr')
-                target_row = None
-                available_pbs = []
-                for r in pb_rows:
-                    text = r.inner_text().strip()
-                    if not text: continue
-                    # Extract first word/title
-                    first_line = text.split("\n")[0]
-                    available_pbs.append(first_line)
-                    if target_pb.lower() in first_line.lower():
-                        target_row = r
-                        break
-                
-                if not target_row:
-                    # Try finding in NguoiDung tab if not found in PhongBan
-                    # Click the NguoiDung tab if needed
-                    raise Exception(f"Không tìm thấy phòng ban '{target_pb}' trong danh sách. Các phòng ban có sẵn: {', '.join(available_pbs[:6])}...")
-                    
-                cbs = target_row.query_selector_all('input[type="checkbox"]')
-                if not cbs:
-                    raise Exception(f"Không có checkbox chọn vai trò cho phòng ban {target_pb}.")
-                    
-                # Default to index 0 (Chủ trì)
-                print(f"Chọn Chủ trì cho: {target_pb}...")
-                cbs[0].check()
-                page.wait_for_timeout(1000)
+
+                if target_person:
+                    if not select_multiple_recipients(
+                        page,
+                        [(target_pb, target_person, "chutri")],
+                        but_phe="",
+                        confirm_chuyen=False,
+                    ):
+                        raise Exception(f"Không thể chọn Chủ trì cho '{target_label}'.")
+                else:
+                    # Find room in grdPhongBan (accent-insensitive)
+                    pb_rows = page.query_selector_all('div[id$="grdPhongBan"] table.rgMasterTable > tbody > tr')
+                    target_row = None
+                    available_pbs = []
+                    q_norm = _strip_accents(target_pb)
+                    for r in pb_rows:
+                        text = r.inner_text().strip()
+                        if not text:
+                            continue
+                        first_line = text.split("\n")[0]
+                        available_pbs.append(first_line)
+                        if q_norm and q_norm in _strip_accents(first_line):
+                            target_row = r
+                            target_pb = first_line.strip()
+                            target_label = target_pb
+                            break
+
+                    if not target_row:
+                        raise Exception(
+                            f"Không tìm thấy phòng ban '{target_pb}' trong danh sách. "
+                            f"Các phòng ban có sẵn: {', '.join(available_pbs[:6])}..."
+                        )
+
+                    cbs = target_row.query_selector_all('input[type="checkbox"]')
+                    if not cbs:
+                        raise Exception(f"Không có checkbox chọn vai trò cho phòng ban {target_pb}.")
+
+                    # Default to index 0 (Chủ trì)
+                    print(f"Chọn Chủ trì cho: {target_label}...")
+                    cbs[0].check()
+                    page.wait_for_timeout(1000)
                 
                 # Take screenshot before submit
                 screenshot_path = os.path.join(screenshot_dir, "chuyen_before_save.png")
@@ -508,13 +575,13 @@ def execute_action(action_type, so_den, extra_args):
                     
                 try:
                     # Nhánh CHUYỂN cập nhật trạng thái là "wip", không phải "done"
-                    ok, sync_msg = update_status(so_den, "wip", note=f"[Đã Chuyển từ xa] Đơn vị: {target_pb} | Bút phê: {but_phe}")
+                    ok, sync_msg = update_status(so_den, "wip", note=f"[Đã Chuyển từ xa] Đơn vị: {target_label} | Bút phê: {but_phe}")
                 except Exception as sync_err:
                     ok, sync_msg = False, str(sync_err)
                     
                 extra_warn = "" if ok else f"\n⚠️ Lưu ý: đồng bộ state cục bộ thất bại ({sync_msg}) — VB có thể chưa từng có trong hệ thống theo dõi."
                 
-                notify_result(f"✅ Đã CHUYỂN thành công văn bản #{so_den} sang {target_pb}.{extra_warn}", screenshot_done)
+                notify_result(f"✅ Đã CHUYỂN thành công văn bản #{so_den} sang {target_label}.{extra_warn}", screenshot_done)
     except Exception as e:
         err_msg = f"❌ Thất bại khi thực hiện '{action_type}' cho văn bản #{so_den}: {str(e)}"
         notify_result(err_msg)

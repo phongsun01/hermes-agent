@@ -713,3 +713,275 @@ def test_select_nguoi_nhan_confirm_chuyen_gate(mod):
     final_btn.click.assert_called_once()
 
 
+def test_list_drafts_1307_extracts_rows(mod):
+    page = MagicMock()
+    row = MagicMock()
+    row.is_visible.return_value = True
+    cells = [
+        MagicMock(inner_text=lambda val=t: val)
+        for t in ["1", "1434/DT-SNQN", "Nguyễn Huy Phong", "Phòng Tổ chức hành chính", "YÊU CẦU BÁO GIÁ", "07/12/2026"]
+    ]
+    td_loc = MagicMock()
+    td_loc.all.return_value = cells
+    ma_link = _make_mock_locator(count=1)
+    ma_link.inner_text.return_value = "1434/DT-SNQN"
+
+    def _row_locator(sel, **_kwargs):
+        if sel == "td":
+            return td_loc
+        if sel == "a[id*='lbMaTaiLieu']":
+            return ma_link
+        return _make_mock_locator(count=0)
+
+    row.locator.side_effect = _row_locator
+    rows_loc = _make_mock_locator(all_items=[row])
+    page.locator.return_value = rows_loc
+
+    drafts = mod.list_drafts_1307(page, "https://congchuc.quangninh.gov.vn")
+    assert len(drafts) == 1
+    assert drafts[0]["ma_tai_lieu"] == "1434/DT-SNQN"
+    assert drafts[0]["trich_yeu"] == "YÊU CẦU BÁO GIÁ"
+    assert drafts[0]["ngay_van_ban"] == "07/12/2026"
+
+
+def test_view_quy_trinh_1307_reads_popup_frame(mod):
+    page = MagicMock()
+    qt_btn = _make_mock_locator(count=1)
+    row_loc = _make_mock_locator(count=1)
+    row_loc.filter.return_value = row_loc
+    row_loc.locator.return_value = qt_btn
+    page.locator.return_value = row_loc
+
+    popup_frame = MagicMock()
+    popup_frame.locator.return_value.inner_text.return_value = "1. Nguyễn Huy Phong - Chuyển xử lý\n2. mactuananh - Đang xử lý"
+    page.frames = [MagicMock(), popup_frame]
+
+    steps = mod.view_quy_trinh_1307(page, "https://congchuc.quangninh.gov.vn", "1434/DT-SNQN")
+    qt_btn.click.assert_called_once()
+    assert steps == ["1. Nguyễn Huy Phong - Chuyển xử lý", "2. mactuananh - Đang xử lý"]
+
+
+def test_update_draft_1307_respects_save_gate(mod, monkeypatch, tmp_path):
+    pdf_file = tmp_path / "new.pdf"
+    pdf_file.write_bytes(b"%PDF-1.4\n")
+    page, save_btn, file_input, _ = _make_mock_page()
+    monkeypatch.setattr(mod, "open_draft_from_1307", lambda *_a, **_kw: "1434/DT-SNQN")
+
+    rc_preview = mod.update_draft_1307(
+        page,
+        base_url="https://congchuc.quangninh.gov.vn",
+        ma_tai_lieu="1434/DT-SNQN",
+        pdf_path=pdf_file,
+        pages=2,
+        trich_yeu="V/v cập nhật",
+        save=False,
+    )
+    assert rc_preview == 0
+    file_input.set_input_files.assert_called_once_with(str(pdf_file))
+    save_btn.click.assert_not_called()
+
+    rc_save = mod.update_draft_1307(
+        page,
+        base_url="https://congchuc.quangninh.gov.vn",
+        ma_tai_lieu="1434/DT-SNQN",
+        pdf_path=pdf_file,
+        pages=2,
+        trich_yeu="V/v cập nhật",
+        save=True,
+    )
+    assert rc_save == 0
+    save_btn.click.assert_called_once()
+
+
+def test_cancel_draft_1307_respects_confirm_cancel_gate(mod, monkeypatch):
+    page = MagicMock()
+    cancel_btn = _make_mock_locator(count=1)
+    rw_dialog = _make_mock_locator(count=1)
+    ok_btn = _make_mock_locator(count=1)
+    ok_btn.filter.return_value = ok_btn
+
+    def _locator(sel, **_kwargs):
+        if sel == "[id$='btnHuy']":
+            return cancel_btn
+        if sel == ".rwDialogPopup, .rwDialog":
+            return rw_dialog
+        return ok_btn
+
+    page.locator.side_effect = _locator
+    page.get_by_label.return_value = _make_mock_locator(text_value="YÊU CẦU BÁO GIÁ")
+    monkeypatch.setattr(mod, "open_draft_from_1307", lambda *_a, **_kw: "1434/DT-SNQN")
+
+    rc_preview = mod.cancel_draft_1307(page, "https://congchuc.quangninh.gov.vn", "1434/DT-SNQN", confirm_cancel=False)
+    assert rc_preview == 0
+    cancel_btn.click.assert_not_called()
+
+    rc_confirm = mod.cancel_draft_1307(page, "https://congchuc.quangninh.gov.vn", "1434/DT-SNQN", confirm_cancel=True)
+    assert rc_confirm == 0
+    cancel_btn.click.assert_called_once()
+    ok_btn.click.assert_called_once()
+
+
+def test_select_multiple_recipients_with_roles_and_but_phe(mod, capsys):
+    page = MagicMock()
+    tab = _make_mock_locator(count=1)
+    expand_btn = _make_mock_locator(count=1)
+    group_row = _make_mock_locator(count=1)
+    group_row.locator.return_value = expand_btn
+
+    cb = MagicMock()
+    cb.first = cb
+    cb.is_checked.side_effect = [False, True, False, True, False, True]
+    note_input = _make_mock_locator(count=1)
+
+    person_row = _make_mock_locator(count=1)
+    person_row.filter.return_value = person_row
+
+    def _row_loc(sel, **_kwargs):
+        if "checkbox" in sel:
+            return cb
+        return note_input
+
+    person_row.locator.side_effect = _row_loc
+
+    def _locator(sel, **_kwargs):
+        if sel == "a.rtsLink":
+            return tab
+        if sel == "tr.rgGroupHeader":
+            return group_row
+        return person_row
+
+    page.locator.side_effect = _locator
+    ok = mod.select_multiple_recipients(
+        page,
+        [
+            ("Phòng Tổ chức hành chính", "mactuananh", "chutri"),
+            ("Phòng Tổ chức hành chính", "Nguyễn Thị Phương Quỳnh", "phoihop"),
+            ("Phòng Tổ chức hành chính", "Nguyễn Thị Bình", "thongbao"),
+        ],
+        but_phe="Kính chuyển xử lý gấp",
+        confirm_chuyen=False,
+    )
+    out = capsys.readouterr().out
+    assert ok is True
+    # Phòng Tổ chức hành chính chỉ mở rộng 1 lần
+    expand_btn.click.assert_called_once()
+    assert cb.check.call_count == 3
+    assert note_input.fill.call_count == 3
+    note_input.fill.assert_called_with("Kính chuyển xử lý gấp")
+    assert "Bút phê: Kính chuyển xử lý gấp" in out
+    assert "chưa ấn nút 'Chuyển' cuối cùng" in out
+
+
+def test_build_recipient_specs_parses_comma_and_repeated_flags(mod):
+    unit_entry = {
+        "phong_ban": ["Phòng Tổ chức hành chính"],
+        "nguoi_dung": {
+            "Phòng Tổ chức hành chính": ["mactuananh", "Nguyễn Thị Phương Quỳnh", "Nguyễn Thị Bình"]
+        },
+    }
+    args = mod.build_parser().parse_args([
+        "--chuyen-from-1307",
+        "--phong-ban", "to chuc hanh chinh",
+        "--nguoi-nhan", "mactuananh",
+        "--phoihop", "quynh, binh",
+        "--thongbao", "quynh",
+    ])
+    specs = mod._build_recipient_specs(args, unit_entry)
+    assert specs == [
+        ("Phòng Tổ chức hành chính", "mactuananh", "chutri"),
+        ("Phòng Tổ chức hành chính", "Nguyễn Thị Phương Quỳnh", "phoihop"),
+        ("Phòng Tổ chức hành chính", "Nguyễn Thị Bình", "phoihop"),
+        ("Phòng Tổ chức hành chính", "Nguyễn Thị Phương Quỳnh", "thongbao"),
+    ]
+
+
+def test_submit_draft_with_optional_fields_and_phieu_trinh(mod, tmp_path):
+    pdf_file = tmp_path / "sample.pdf"
+    pdf_file.write_bytes(b"%PDF-1.4\n")
+    pt_file = tmp_path / "phieu_trinh.pdf"
+    pt_file.write_bytes(b"%PDF-1.4\n")
+
+    page, _, file_input, _ = _make_mock_page()
+    pt_input = _make_mock_locator(count=1)
+    auto_input = _make_mock_locator(count=1)
+    add_btn = _make_mock_locator(count=1)
+    combo_input = _make_mock_locator(count=1)
+
+    orig_side_effect = page.locator.side_effect
+
+    def _locator(sel, **_kwargs):
+        if sel == "input[id$='radAsyncUploadPTfile0']":
+            return pt_input
+        if sel == "input[id$='AutoLienKetVanBan_Input']":
+            return auto_input
+        if sel == "[id$='addDSVanBanLienKet_input'], [id*='addDSVanBanLienKet']":
+            return add_btn
+        if sel in ("input[id$='ddlDoKhan_Input']", "input[id$='ddlNguoiKy_Input']"):
+            return combo_input
+        return orig_side_effect(sel, **_kwargs)
+
+    page.locator.side_effect = _locator
+    rc = mod.submit_draft(
+        page,
+        base_url="https://congchuc.quangninh.gov.vn",
+        pdf_path=pdf_file,
+        pages=1,
+        trich_yeu="V/v trả lời công văn",
+        do_khan="Khẩn",
+        nguoi_ky="Giám đốc",
+        lien_ket="2534",
+        phieu_trinh_path=pt_file,
+        save=False,
+    )
+    assert rc == 0
+    auto_input.fill.assert_called_once_with("2534")
+    add_btn.click.assert_called_once()
+    file_input.set_input_files.assert_called_once_with(str(pdf_file))
+    pt_input.set_input_files.assert_called_once_with(str(pt_file))
+
+
+def test_congchuc_action_resolve_chuyen_target_and_skill_md(monkeypatch, tmp_path):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    fake_lock = types.ModuleType("lock_playwright")
+    fake_lock.launch_browser_locked = MagicMock()
+    monkeypatch.setitem(sys.modules, "lock_playwright", fake_lock)
+    fake_status = types.ModuleType("congvan_status")
+    fake_status.load_state = MagicMock()
+    fake_status.save_state = MagicMock()
+    fake_status.update_status = MagicMock()
+    monkeypatch.setitem(sys.modules, "congvan_status", fake_status)
+
+    action_path = REPO / "skills" / "cc" / "scripts" / "congchuc_action.py"
+    spec = importlib.util.spec_from_file_location("congchuc_action", action_path)
+    act_mod = importlib.util.module_from_spec(spec)
+    assert spec.loader is not None
+    spec.loader.exec_module(act_mod)
+
+    unit_entry = {
+        "phong_ban": ["Phòng Tổ chức hành chính", "Phòng Kế hoạch tổng hợp"],
+        "nguoi_dung": {
+            "Phòng Tổ chức hành chính": ["mactuananh", "Nguyễn Thị Phương Quỳnh"],
+        },
+    }
+
+    assert act_mod.resolve_chuyen_target("mactuananh | Kính chuyển xử lý gấp", unit_entry) == (
+        "Phòng Tổ chức hành chính",
+        "mactuananh",
+        "Kính chuyển xử lý gấp",
+    )
+    assert act_mod.resolve_chuyen_target("to chuc hanh chinh Báo cáo trước 15h", unit_entry) == (
+        "Phòng Tổ chức hành chính",
+        "",
+        "Báo cáo trước 15h",
+    )
+    assert act_mod.resolve_chuyen_target("quynh", unit_entry) == (
+        "Phòng Tổ chức hành chính",
+        "Nguyễn Thị Phương Quỳnh",
+        "Kính chuyển xử lý.",
+    )
+    assert "/cc chuyen" in SKILL_MD.read_text(encoding="utf-8")
+
+
+
+
+

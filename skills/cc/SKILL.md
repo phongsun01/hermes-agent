@@ -1,6 +1,6 @@
 ---
 name: cc
-description: Quản lý công văn đến/đi trên cổng congchuc.quangninh.gov.vn (Quảng Ninh) - xem danh sách VB mới, kết thúc hoặc chuyển xử lý, tải đính kèm, tóm tắt, soạn dự thảo, hiệu đính chính tả/văn phong, tìm văn bản đi, theo dõi văn bản đi, nhập văn bản dự thảo tự động. Dùng khi người dùng gõ /cc (list, list web, end, end all, tai, tomtat, duthao, hieudinh, sualoi, vbdi, vbdi-nhap, theodoi, help) HOẶC nói tự nhiên như "kết thúc giúp anh văn bản số 2534", "có công văn mới không", "tóm tắt VB 2497", "tải file đính kèm văn bản 2490", "soạn dự thảo trả lời", "soát lỗi file này", "tìm văn bản đi số 188", "nhập văn bản dự thảo lên cổng" - kể cả khi người dùng không nhắc tới "cc" hay "công chức".
+description: Quản lý công văn đến/đi trên cổng congchuc.quangninh.gov.vn (Quảng Ninh) - xem danh sách VB mới, kết thúc hoặc chuyển xử lý, tải đính kèm, tóm tắt, soạn dự thảo, hiệu đính chính tả/văn phong, tìm văn bản đi, theo dõi văn bản đi, nhập văn bản dự thảo tự động. Dùng khi người dùng gõ /cc (list, list web, end, end all, chuyen, tai, tomtat, duthao, hieudinh, sualoi, vbdi, vbdi-nhap, theodoi, help) HOẶC nói tự nhiên như "kết thúc giúp anh văn bản số 2534", "có công văn mới không", "tóm tắt VB 2497", "tải file đính kèm văn bản 2490", "soạn dự thảo trả lời", "soát lỗi file này", "tìm văn bản đi số 188", "nhập văn bản dự thảo lên cổng" - kể cả khi người dùng không nhắc tới "cc" hay "công chức".
 version: 2.1.0
 author: Hermes Agent
 metadata:
@@ -28,6 +28,7 @@ metadata:
 | `/cc list today` | xem 1.2 |
 | `/cc end <số> [lý do]` | xem 1.3 |
 | `/cc end all` | xem 1.4 |
+| `/cc chuyen <số> "<đơn_vị/người> [\| bút_phê]"` | `congchuc_action.py chuyen <số> "<đơn_vị/người> [\| bút_phê]"` |
 | `/cc tai <số>` | `congchuc_scrape.py --download-only <số>` |
 | `/cc tomtat <số>` | `congchuc_summarize.py --so-den <số>` |
 | `/cc duthao <số>` | `congchuc_draft.py --so-den <số> --zalo` |
@@ -101,13 +102,16 @@ Lệnh gọi router theo định dạng callback ở bảng trên; nó ghi văn 
 - Tự động nhập văn bản dự thảo lên cổng (`Default.aspx?tabid=1119`). Nhận file `.docx` (tự chuyển sang `.pdf` qua `soffice` hoặc Word COM trên Windows và gợi ý trích yếu) hoặc `.pdf` trực tiếp. File `.doc` cũ cần chuyển sang `.docx` trước.
 - **Quy tắc an toàn**: Luôn chạy bản xem trước (KHÔNG truyền `--save`) trước để điền sẵn đơn vị, loại văn bản (`Công văn`), trích yếu và tải PDF lên ô `"Tệp nội dung dự thảo"`, rồi dừng ở `BẢN XEM TRƯỚC (chưa ghi)`. Gửi bản xem trước cho người dùng xác nhận; chỉ chạy lại với `--save` sau khi người dùng đồng ý rõ ràng (khi đó script bấm `"Ghi lại"` đúng 1 lần và chờ `"Thêm mới thành công"`).
 - Có thể thêm `--prep-only` để chỉ chuyển `.docx` $\to$ `.pdf` và xuất JSON gợi ý trích yếu mà không mở cổng; `--doc-type` để ép loại văn bản (mặc định tự nhận diện `Quyết định`/`Tờ trình`/... từ `.docx` hoặc dùng `Công văn`); `--manual-login --headed` nếu muốn tự đăng nhập tay trên cửa sổ trình duyệt thay vì dùng `CONGVAN_USER`/`CONGVAN_PASS`.
-- Chuyển văn bản dự thảo sang trang chọn người nhận (không ấn nút `Chuyển` cuối cùng): dùng `--chuyen` kèm `--save` ở `tabid=1119`, hoặc `--chuyen-from-1307 [--ma-tai-lieu "..."]` để mở từ Sổ văn bản cá nhân (`tabid=1307`), kết hợp `--phong-ban "..." [--nguoi-nhan "..."] [--vai-tro chutri|phoihop|thongbao]` để chọn tab `Người nhận`, mở rộng phòng ban và tích đúng vai trò. Dùng `--list-recipients` / `--refresh-recipients` để xem hoặc làm mới cache `recipients_cache.json` theo từng đơn vị (hỗ trợ khớp tên bỏ dấu).
+- Chuyển văn bản dự thảo sang trang chọn người nhận (chỉ bấm nút `Chuyển` cuối cùng khi có `--confirm-chuyen`): dùng `--chuyen` kèm `--save` ở `tabid=1119`, hoặc `--chuyen-from-1307 [--ma-tai-lieu "..."]` để mở từ Sổ văn bản cá nhân (`tabid=1307`), kết hợp `--phong-ban "..." [--nguoi-nhan "..."] [--vai-tro chutri|phoihop|thongbao] [--phoihop "..."] [--thongbao "..."] [--but-phe "..."]` để chọn nhiều người/vai trò và điền bút phê. Dùng `--list-recipients` / `--refresh-recipients` để xem hoặc làm mới cache `recipients_cache.json` theo từng đơn vị (hỗ trợ khớp tên bỏ dấu).
+- Tùy chọn bổ sung khi nhập dự thảo: `--ngay dd/mm/yyyy`, `--do-khan "..."`, `--nguoi-ky "..."`, `--lien-ket <số_vb_đến>`, `--phieu-trinh <file>`.
+- Quản lý dự thảo trên Sổ văn bản cá nhân (`tabid=1307`): `--list-drafts [--tab "Chưa xử lý|Đã xử lý|Đã phát hành"]` để liệt kê; `--quy-trinh --ma-tai-lieu "..."` để xem quá trình xử lý; `--update-draft <file> --ma-tai-lieu "..." [--save]` để cập nhật dự thảo; `--cancel-draft --ma-tai-lieu "..." [--confirm-cancel]` để hủy nháp.
 - Lưu ý: `Mã tài liệu` không phải số/ký hiệu văn bản đi; số văn bản đi (nếu có) xem ở sổ văn bản đi `tabid=1121` (`/cc vbdi` hoặc `/cc theodoi`).
 
-### 1.11 Chuyển xử lý (nâng cao, chưa có slash command)
-Chỉ khi người dùng yêu cầu rõ ràng "chuyển VB <số> cho <đơn vị>": xác nhận lại đơn vị nhận trước khi chạy:
-`uv run python /opt/data/skills/cc/scripts/congchuc_action.py chuyen <số> "<đơn_vị_nhận> [bút phê]"`
-(token đầu tiên là đơn vị nhận, phần còn lại là bút phê). Nếu ✅ thì đồng bộ `congvan_status.py wip <số>` (chuyển xử lý là `wip`, không phải `done`).
+### 1.11 `/cc chuyen <số> "<đơn_vị_hoặc_người_nhận> [| bút_phê]"`
+Chỉ chạy khi người dùng yêu cầu rõ ràng (xác nhận lại người/đơn vị nhận trước khi chạy):
+`uv run python /opt/data/skills/cc/scripts/congchuc_action.py chuyen <số> "<đơn_vị_hoặc_người_nhận> [| bút_phê]"`
+- Dùng chung `recipients_cache.json` và cơ chế khớp tên không dấu với `congchuc_vbdi_nhap.py` (hỗ trợ cả phòng ban như `"to chuc hanh chinh"` lẫn cá nhân như `"mactuananh"`, `"quynh"`).
+- Có thể ngăn cách người nhận và bút phê bằng dấu `|` (vd `"mactuananh | Kính chuyển xử lý"`). Nếu ✅ thì `congchuc_action.py` tự đồng bộ `congvan_status.py wip <số>` (chuyển xử lý là `wip`, không phải `done`).
 
 ---
 
