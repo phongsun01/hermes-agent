@@ -22,6 +22,8 @@ PUBLISH_ZALO_SCRIPT = str(SCRIPTS_DIR / 'msc_watchlist_publish_zalo.py')
 
 def run_cmd(cmd, timeout=60):
     """Run command and return (ok, stdout, stderr)"""
+    if cmd and cmd[0] == "python3":
+        cmd = [sys.executable] + cmd[1:]
     try:
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
         return (p.returncode == 0, p.stdout.strip(), p.stderr.strip())

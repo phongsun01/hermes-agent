@@ -1,87 +1,90 @@
-﻿# HÆ°á»›ng dáº«n & Nháº­t kÃ½ Váº­n hÃ nh Hermes Desktop trÃªn Windows
+# Hướng dẫn & Nhật ký Vận hành Hermes Desktop trên Windows
 
-> **TÃ i liá»‡u tá»•ng há»£p:** Ghi chÃ©p chi tiáº¿t toÃ n bá»™ quÃ¡ trÃ¬nh sao lÆ°u, cáº­p nháº­t upstream, cÃ i Ä‘áº·t á»©ng dá»¥ng Hermes Desktop tá»« source, káº¿t ná»‘i 9router, kháº¯c phá»¥c lá»—i xÃ¡c thá»±c 401 vÃ  Ä‘á»“ng bá»™ dá»¯ liá»‡u (Skills, Plugins) tá»« mÃ´i trÆ°á»ng Docker sang Desktop.
+> **Tài liệu tổng hợp:** Ghi chép chi tiết toàn bộ quá trình sao lưu, cập nhật upstream, cài đặt ứng dụng Hermes Desktop từ source, kết nối 9router, khắc phục lỗi xác thực 401 và đồng bộ dữ liệu (Skills, Plugins, Cron) từ môi trường Docker sang Desktop.
 
 ---
 
-## ðŸ“Œ 1. Kiáº¿n trÃºc lÆ°u trá»¯: Docker vs Desktop
+## 📌 1. Kiến trúc lưu trữ: Docker vs Desktop
 
-Hermes Agent trÃªn Windows quáº£n lÃ½ 2 phÃ¢n vÃ¹ng dá»¯ liá»‡u khÃ¡c nhau tÃ¹y theo mÃ´i trÆ°á»ng cháº¡y:
+Hermes Agent trên Windows quản lý 2 phân vùng dữ liệu khác nhau tùy theo môi trường chạy:
 
-| MÃ´i trÆ°á»ng | ThÆ° má»¥c Home (`HERMES_HOME`) | Má»¥c Ä‘Ã­ch |
+| Môi trường | Thư mục Home (`HERMES_HOME`) | Mục đích |
 |---|---|---|
-| **Hermes Docker** | `C:\Users\<User>\.hermes\` | Ãnh xáº¡ vÃ o volume `/opt/data` trong container. Chá»©a sessions, `.env`, config cá»§a Docker bot (Zalo, Telegram, Cron...). |
-| **Hermes Desktop** | `C:\Users\<User>\AppData\Local\hermes\` | ThÆ° má»¥c chuáº©n cá»§a á»©ng dá»¥ng Desktop native vÃ  CLI host. LÆ°u trá»¯ sessions vÃ  cáº¥u hÃ¬nh cá»§a Desktop app. |
-| **Source Code** | `D:\Antigravity\Hermes\` | MÃ£ nguá»“n git, repo Hermes Agent, client desktop Electron/React (`apps/desktop`). |
-| **ThÆ° má»¥c Backup** | `D:\Antigravity\Hermes-backup\<YYYY-MM-DD>\` | NÆ¡i lÆ°u trá»¯ cÃ¡c báº£n snapshot dá»¯ liá»‡u trÆ°á»›c cÃ¡c Ä‘á»£t nÃ¢ng cáº¥p lá»›n. |
+| **Hermes Docker** | `C:\Users\<User>\.hermes\` | Ánh xạ vào volume `/opt/data` trong container. Chứa sessions, `.env`, config của Docker bot (Zalo, Telegram, Cron...). |
+| **Hermes Desktop** | `C:\Users\<User>\AppData\Local\hermes\` | Thư mục chuẩn của ứng dụng Desktop native và CLI host. Lưu trữ sessions và cấu hình của Desktop app. |
+| **Source Code** | `D:\Antigravity\Hermes\` | Mã nguồn git, repo Hermes Agent, client desktop Electron/React (`apps/desktop`). |
+| **Thư mục Backup** | `D:\Antigravity\Hermes-backup\<YYYY-MM-DD>\` | Nơi lưu trữ các bản snapshot dữ liệu trước các đợt nâng cấp lớn. |
 
 ---
 
-## ðŸ’¾ 2. Quy trÃ¬nh Backup & Update Hermes Agent
+## 💾 2. Quy trình Backup & Update Hermes Agent
 
-### BÆ°á»›c 2.1: Sao lÆ°u toÃ n diá»‡n (Full Backup)
-TrÆ°á»›c khi nÃ¢ng cáº¥p, toÃ n bá»™ dá»¯ liá»‡u Ä‘Æ°á»£c Ä‘Ã³ng gÃ³i vÃ o `D:\Antigravity\Hermes-backup\2026-11-04\`:
-* **`hermes-userdata.tar.gz` (~188 MB):** Chá»©a `.env`, `config.yaml`, cÆ¡ sá»Ÿ dá»¯ liá»‡u SQLite (`state.db`, `response_store.db`, `kanban.db`), custom skills, memories, plans (loáº¡i trá»« cÃ¡c thÆ° má»¥c cache, temp vÃ  socket lock).
-* **`hermes-repo.bundle` (~1.01 GB):** ToÃ n bá»™ lá»‹ch sá»­ commit, táº¥t cáº£ cÃ¡c nhÃ¡nh vÃ  mÃ£ nguá»“n cá»§a repo Hermes dÆ°á»›i dáº¡ng git bundle hoÃ n chá»‰nh.
+### Bước 2.1: Sao lưu toàn diện (Full Backup)
+Trước khi nâng cấp, toàn bộ dữ liệu được đóng gói vào `D:\Antigravity\Hermes-backup\<YYYY-MM-DD>\`:
+* **`hermes-userdata.tar.gz` (~188–195 MB):** Chứa `.env`, `config.yaml`, cơ sở dữ liệu SQLite (`state.db`, `response_store.db`, `kanban.db`), custom skills, memories, plans (loại trừ các thư mục cache, temp và socket lock).
+* **`hermes-repo.bundle` (~1.01 GB):** Toàn bộ lịch sử commit, tất cả các nhánh và mã nguồn của repo Hermes dưới dạng git bundle hoàn chỉnh.
 
-### BÆ°á»›c 2.2: Äá»“ng bá»™ báº£n cáº­p nháº­t má»›i nháº¥t tá»« Upstream
-1. LÆ°u táº¡m cÃ¡c chá»‰nh sá»­a Ä‘ang dá»Ÿ dang báº±ng `git stash`.
-2. KÃ©o code má»›i nháº¥t tá»« `upstream/main` (`NousResearch/hermes-agent`):
+### Bước 2.2: Đồng bộ bản cập nhật mới nhất từ Upstream
+1. Lưu tạm các chỉnh sửa đang dở dang bằng `git stash`.
+2. Kéo code mới nhất từ `upstream/main` (`NousResearch/hermes-agent`):
    ```bash
    git fetch upstream main
    git merge upstream/main
    ```
-3. Xá»­ lÃ½ xung Ä‘á»™t táº¡i [Dockerfile](file:///d:/Antigravity/Hermes/Dockerfile): Giá»¯ nguyÃªn Ä‘Æ°á»ng dáº«n `/command` cáº§n thiáº¿t cho Docker trÃªn Windows song song vá»›i cÃ¡c biáº¿n mÃ´i trÆ°á»ng PATH má»›i cá»§a upstream.
-4. KhÃ´i phá»¥c láº¡i cÃ¡c file Ä‘ang lÃ m viá»‡c dá»Ÿ dang báº±ng `git stash pop`.
-5. Khá»Ÿi Ä‘á»™ng láº¡i há»‡ thá»‘ng Docker container:
+3. Xử lý xung đột tại [Dockerfile](file:///d:/Antigravity/Hermes/Dockerfile): Giữ nguyên đường dẫn `/command` cần thiết cho Docker trên Windows song song với các biến môi trường PATH mới của upstream.
+4. Khôi phục lại các file đang làm việc dở dang bằng `git stash pop`.
+5. Build lại image (nếu cần) và khởi động lại hệ thống Docker container:
    ```powershell
+   docker compose build
    docker compose up -d
    ```
 
 ---
 
-## ðŸ–¥ï¸ 3. CÃ i Ä‘áº·t & Build Hermes Desktop tá»« Source
+## 🖥️ 3. Cài đặt & Build Hermes Desktop từ Source
 
-### 3.1. YÃªu cáº§u & Dá»± toÃ¡n dung lÆ°á»£ng
-* **YÃªu cáº§u mÃ´i trÆ°á»ng:** Node.js (>= v24), npm, PowerShell.
-* **Dung lÆ°á»£ng tiÃªu tá»‘n:**
-  * Node modules & build cache: ~800 MB â€“ 1.2 GB.
-  * Electron binary (v44.9.3): ~250 MB.
-  * Báº£n build hoÃ n chá»‰nh: ~300 MB.
-  * **Tá»•ng cá»™ng:** Khoáº£ng **1.5 GB â€“ 2 GB**.
+### 3.1. Yêu cầu & Dự toán dung lượng
+* **Yêu cầu môi trường:** `. .\activate.ps1` (tự động cấp Node.js `v26.12.1` và `pnpm 12.15.0`), PowerShell.
+* **Dung lượng tiêu tốn:**
+  * Node modules (`pnpm` store) & build cache: ~800 MB – 1.2 GB.
+  * Electron binary (v44.10.2): ~250 MB.
+  * Bản build hoàn chỉnh: ~300 MB.
+  * **Tổng cộng:** Khoảng **1.5 GB – 2 GB**.
 
-### 3.2. QuÃ¡ trÃ¬nh CÃ i Ä‘áº·t & Build
-1. **CÃ i Ä‘áº·t thÆ° viá»‡n á»Ÿ thÆ° má»¥c gá»‘c:**
+### 3.2. Quá trình Cài đặt & Build
+1. **Kích hoạt môi trường PM và cài đặt thư viện ở thư mục gốc:**
+   *(Lưu ý: Bản mới của upstream yêu cầu dùng `pnpm 12.15.0` thông qua `activate.ps1`, không dùng `npm install` trực tiếp)*
    ```powershell
    cd D:\Antigravity\Hermes
-   npm install --engine-strict=false
+   . .\activate.ps1
+   pnpm install --frozen-lockfile
    ```
-2. **BiÃªn dá»‹ch Desktop Renderer & Electron Main:**
+2. **Biên dịch Desktop Renderer & Electron Main:**
    ```powershell
    cd D:\Antigravity\Hermes\apps\desktop
-   npm run build
+   pnpm run build
    node scripts/bundle-electron-main.mjs --dev
    ```
-3. **Shortcut khá»Ÿi cháº¡y Desktop:**
-   ÄÃ£ táº¡o shortcut **`Hermes Desktop`** ngoÃ i mÃ n hÃ¬nh mÃ¡y tÃ­nh (`Desktop`). Lá»‡nh cháº¡y ngáº§m chuáº©n xÃ¡c:
+3. **Shortcut khởi chạy Desktop:**
+   Đã tạo shortcut **`Hermes Desktop`** ngoài màn hình máy tính (`Desktop`). Lệnh chạy ngầm chuẩn xác (trỏ tới `electron.exe` trong `.pnpm` store):
    ```cmd
-   cmd.exe /c "start "" /d "D:\Antigravity\Hermes\apps\desktop" "D:\Antigravity\Hermes\node_modules\electron\dist\electron.exe" "D:\Antigravity\Hermes\apps\desktop""
+   cmd.exe /c "start "" /d "D:\Antigravity\Hermes\apps\desktop" "D:\Antigravity\Hermes\node_modules\.pnpm\electron@44.10.2_supports-color@10.2.2\node_modules\electron\dist\electron.exe" "D:\Antigravity\Hermes\apps\desktop""
    ```
 
 ---
 
-## ðŸ”Œ 4. Cáº¥u hÃ¬nh Káº¿t ná»‘i 9router & Sá»­a lá»—i 401
+## 🔌 4. Cấu hình Kết nối 9router & Sửa lỗi 401
 
-### 4.1. ThÃ´ng sá»‘ káº¿t ná»‘i 9router trÃªn Host Windows
-* **Port 9router:** `20128` (cháº¡y qua tiáº¿n trÃ¬nh Node.js trÃªn mÃ¡y).
-* **API Key:** `sk-52322c0dd90d1c8a-2iry8g-ebb67c15` (Key `hermes-key` cáº¥u hÃ¬nh trong `AppData\Roaming\9router\db.json`).
-* **Endpoint Base URL:** `http://127.0.0.1:20128/v1` *(LÆ°u Ã½: KhÃ´ng dÃ¹ng `host.docker.internal` vÃ¬ Desktop cháº¡y trá»±c tiáº¿p trÃªn Windows, khÃ´ng pháº£i bÃªn trong container)*.
-* **Model khuyáº¿n nghá»‹:** `9router-combo`, `hermes-combo`, hoáº·c `claude-opus-4-6`.
+### 4.1. Thông số kết nối 9router trên Host Windows
+* **Port 9router:** `20128` (chạy qua tiến trình Node.js trên máy).
+* **API Key:** `sk-52322c0dd90d1c8a-2iry8g-ebb67c15` (Key `hermes-key` cấu hình trong `AppData\Roaming\9router\db.json`).
+* **Endpoint Base URL:** `http://127.0.0.1:20128/v1` *(Lưu ý: Không dùng `host.docker.internal` vì Desktop chạy trực tiếp trên Windows, không phải bên trong container)*.
+* **Model khuyến nghị:** `9router-combo`, `hermes-combo`, hoặc `claude-opus-4-6`.
 
-### 4.2. Kháº¯c phá»¥c lá»—i "HTTP 401: Invalid API key"
-* **NguyÃªn nhÃ¢n:** Trong file `C:\Users\Desktop\AppData\Local\hermes\config.yaml`, má»¥c `custom_providers` trÆ°á»›c Ä‘Ã³ bá»‹ cáº¥u hÃ¬nh nháº§m giÃ¡ trá»‹ cá»§a `api_key` thÃ nh chuá»—i URL (`api_key: http://localhost:20128/v1`), dáº«n Ä‘áº¿n header `Authorization` gá»­i sang 9router khÃ´ng há»£p lá»‡.
-* **CÃ¡ch kháº¯c phá»¥c:**
-  1. Cáº­p nháº­t láº¡i giÃ¡ trá»‹ key chÃ­nh xÃ¡c vÃ o `config.yaml`:
+### 4.2. Khắc phục lỗi "HTTP 401: Invalid API key"
+* **Nguyên nhân:** Trong file `C:\Users\Desktop\AppData\Local\hermes\config.yaml`, mục `custom_providers` trước đó bị cấu hình nhầm giá trị của `api_key` thành chuỗi URL (`api_key: http://localhost:20128/v1`), dẫn đến header `Authorization` gửi sang 9router không hợp lệ.
+* **Cách khắc phục:**
+  1. Cập nhật lại giá trị key chính xác vào `config.yaml`:
      ```yaml
      model:
        default: 9router-combo
@@ -89,56 +92,43 @@ TrÆ°á»›c khi nÃ¢ng cáº¥p, toÃ n bá»™ dá»¯ liá»‡u Ä‘Æ
        base_url: http://127.0.0.1:20128/v1
        api_mode: chat_completions
        api_key: sk-52322c0dd90d1c8a-2iry8g-ebb67c15
-     
+
      custom_providers:
        - name: Local (localhost:20128)
          base_url: http://127.0.0.1:20128/v1
          api_key: sk-52322c0dd90d1c8a-2iry8g-ebb67c15
          model: 9router-combo
      ```
-  2. Bá»• sung `CUSTOM_API_KEY=sk-52322c0dd90d1c8a-2iry8g-ebb67c15` vÃ o `C:\Users\Desktop\AppData\Local\hermes\.env`.
-  3. Khá»Ÿi Ä‘á»™ng láº¡i gateway:
+  2. Bổ sung `CUSTOM_API_KEY=sk-52322c0dd90d1c8a-2iry8g-ebb67c15` vào `C:\Users\Desktop\AppData\Local\hermes\.env`.
+  3. Khởi động lại gateway:
      ```powershell
      hermes gateway restart
      ```
 
 ---
 
-## ðŸ”„ 5. Äá»“ng bá»™ Skills & Plugins tá»« Docker sang Desktop
+## 🔄 5. Đồng bộ Skills, Plugins & Cron từ Docker sang Desktop
 
-VÃ¬ Docker dÃ¹ng thÆ° má»¥c `C:\Users\Desktop\.hermes\` cÃ²n Desktop dÃ¹ng `C:\Users\Desktop\AppData\Local\hermes\`, cáº§n Ä‘á»“ng bá»™ cÃ¡c thÆ° má»¥c chá»©c nÄƒng:
+Vì Docker dùng thư mục `C:\Users\Desktop\.hermes\` còn Desktop dùng `C:\Users\Desktop\AppData\Local\hermes\`, cần đồng bộ các thư mục chức năng:
 
-### 5.1. Lá»‡nh Ä‘á»“ng bá»™ tá»± Ä‘á»™ng (PowerShell)
+### 5.1. Lệnh đồng bộ tự động (PowerShell)
 ```powershell
-# 1. Äá»“ng bá»™ Skills (cc, vietlott, news, xs, tvpl...)
+# 1. Đồng bộ Skills (cc, vietlott, news, xs, tvpl...)
 robocopy "C:\Users\Desktop\.hermes\skills" "C:\Users\Desktop\AppData\Local\hermes\skills" /E /XC /XN /XO /NP /R:1 /W:1 /XD .git
 
-# 2. Äá»“ng bá»™ Plugins (zalo-platform, xsmb, kanban, memory, 40+ model providers...)
+# 2. Đồng bộ Plugins (zalo-platform, xsmb, kanban, memory, 40+ model providers...)
 robocopy "C:\Users\Desktop\.hermes\plugins" "C:\Users\Desktop\AppData\Local\hermes\plugins" /E /XC /XN /XO /NP /R:1 /W:1 /XD .git __pycache__
 ```
 
-### 5.2. Káº¿t quáº£ kiá»ƒm tra
-* Lá»‡nh `hermes skills list` trÃªn Desktop nháº­n diá»‡n Ä‘áº§y Ä‘á»§ **85 skills** á»Ÿ tráº¡ng thÃ¡i `enabled`.
-* Lá»‡nh `hermes plugins list` nháº­n diá»‡n Ä‘áº§y Ä‘á»§ táº¥t cáº£ plugin tÃ­ch há»£p (`zalo-platform`, `xsmb`, `kanban`...).
+### 5.2. Kết quả kiểm tra
+* Lệnh `hermes skills list` trên Desktop nhận diện đầy đủ **85 skills** ở trạng thái `enabled`.
+* Lệnh `hermes plugins list` nhận diện đầy đủ tất cả plugin tích hợp (`zalo-platform`, `xsmb`, `kanban`...).
 
----
+### 5.3. Đồng bộ toàn bộ Cron Jobs & Tác vụ Lịch trình
+Ngoài Skills và Plugins, Hermes lưu trữ tác vụ lập lịch (`cron`) tại `cron/jobs.json`, các kịch bản chạy tại `scripts/`, file mẫu báo cáo và file đính kèm công văn tại `cron/`:
 
-## ðŸš€ 6. HÆ°á»›ng dáº«n khá»Ÿi Ä‘á»™ng hÃ ng ngÃ y
-
-1. Äáº£m báº£o **9router** Ä‘ang cháº¡y táº¡i cá»•ng `20128`.
-2. Má»Ÿ á»©ng dá»¥ng **Hermes Desktop** báº±ng cÃ¡ch nháº¥p Ä‘Ãºp vÃ o biá»ƒu tÆ°á»£ng trÃªn Desktop (hoáº·c cháº¡y tá»« PowerShell / CMD).
-3. Chat bÃ¬nh thÆ°á»ng trá»±c tiáº¿p trÃªn giao diá»‡n cá»­a sá»• trá»±c quan. Má»i tin nháº¯n sáº½ Ä‘Æ°á»£c gateway local xá»­ lÃ½ vÃ  gá»­i sang 9router vá»›i Ä‘áº§y Ä‘á»§ reasoning stream.
-
-
-
----
-
-## ⏰ 5.3. Đồng bộ toàn bộ Cron Jobs & Tác vụ Lịch trình
-
-Ngoài Skills và Plugins, Hermes lưu trữ tác vụ lập lịch (cron) tại cron/jobs.json, các kịch bản chạy tại scripts/, file mẫu báo cáo và file đính kèm công văn tại cron/:
-
-### Lệnh đồng bộ tự động sang Desktop:
-`powershell
+#### Lệnh đồng bộ tự động sang Desktop:
+```powershell
 # 1. Đồng bộ kịch bản thực thi cron (scripts)
 robocopy "C:\Users\Desktop\.hermes\scripts" "C:\Users\Desktop\AppData\Local\hermes\scripts" /E /XC /XN /XO /NP /R:1 /W:1 /XD .git __pycache__
 
@@ -149,10 +139,18 @@ robocopy "C:\Users\Desktop\.hermes\cron\output" "C:\Users\Desktop\AppData\Local\
 
 # 3. Đồng bộ template báo cáo
 Copy-Item "C:\Users\Desktop\.hermes\cron\CRON_REPORT_TEMPLATE.md" "C:\Users\Desktop\AppData\Local\hermes\cron\CRON_REPORT_TEMPLATE.md" -Force
-`
+```
 
-Sau khi đồng bộ, lệnh hermes cron list trên Desktop hiển thị đầy đủ tất cả các tác vụ:
+Sau khi đồng bộ, lệnh `hermes cron list` trên Desktop hiển thị đầy đủ tất cả các tác vụ:
 * **Công văn:** Quét công văn đến/đi, Báo cáo tuần/tháng, Kiểm tra quá hạn, Dự thảo văn bản F9.
 * **Đời sống & Tin tức:** Giá xăng vàng tỷ giá sáng, Thời khóa biểu sáng/tối (TKB), Postcard tối Bi Bống.
 * **Xổ số:** XSMB hôm nay (kết quả & dự đoán LSTM/Pascal), KQ Vietlott Mega 6/45.
 * **Bản tin AI:** Tin AI hot 7h/8h30 sáng, Bản tin sáng Zalo.
+
+---
+
+## 🚀 6. Hướng dẫn khởi động hàng ngày
+
+1. Đảm bảo **9router** đang chạy tại cổng `20128`.
+2. Mở ứng dụng **Hermes Desktop** bằng cách nhấp đúp vào biểu tượng trên Desktop (hoặc chạy từ PowerShell / CMD).
+3. Chat bình thường trực tiếp trên giao diện cửa sổ trực quan. Mọi tin nhắn sẽ được gateway local xử lý và gửi sang 9router với đầy đủ reasoning stream.

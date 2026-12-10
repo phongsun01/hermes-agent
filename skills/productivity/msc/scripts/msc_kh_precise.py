@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import sys
 from pathlib import Path
 import subprocess
 from datetime import datetime, timedelta, timezone
@@ -29,7 +30,7 @@ def to_dt(s: str) -> datetime:
 
 
 def resolve_unit(query: str) -> Dict[str, Any]:
-    p = subprocess.run(["python3", RESOLVE_SCRIPT, query], capture_output=True, text=True, timeout=35)
+    p = subprocess.run([sys.executable, RESOLVE_SCRIPT, query], capture_output=True, text=True, timeout=35)
     if p.returncode != 0:
         raise RuntimeError((p.stderr or "resolve failed").strip())
     return json.loads((p.stdout or "{}").strip() or "{}")

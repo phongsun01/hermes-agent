@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import sys
 from pathlib import Path
 import subprocess
 
@@ -9,7 +10,7 @@ SCRIPT = str(Path(__file__).resolve().parent / "msc_hidden_api_counts.py")
 
 
 def run_one(token: str, noti: str, date: str, cookie: str = '') -> int:
-    cmd = ['python3', SCRIPT, '--noti', noti, '--date', date]
+    cmd = [sys.executable, SCRIPT, '--noti', noti, '--date', date]
     env = os.environ.copy()
     if token:
         env['MSC_SESSION_TOKEN'] = token

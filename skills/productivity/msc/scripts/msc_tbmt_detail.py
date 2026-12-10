@@ -159,7 +159,7 @@ def map_bid_field(code: Any) -> str:
 
 
 def run_lookup(token: str, ib: str, cookie: str = "") -> Dict[str, Any]:
-    cmd = ["python3", LOOKUP_SCRIPT, "--ib", ib]
+    cmd = [sys.executable, LOOKUP_SCRIPT, "--ib", ib]
     env = os.environ.copy()
     if token:
         env["MSC_SESSION_TOKEN"] = token

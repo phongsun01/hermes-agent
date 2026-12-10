@@ -159,7 +159,7 @@ def parse_json_maybe(v: Any) -> Dict[str, Any]:
 
 
 def run_lookup(token: str, pl: str, cookie: str = "") -> Dict[str, Any]:
-    cmd = ["python3", LOOKUP_SCRIPT, "--pl", pl]
+    cmd = [sys.executable, LOOKUP_SCRIPT, "--pl", pl]
     env = os.environ.copy()
     if token:
         env["MSC_SESSION_TOKEN"] = token

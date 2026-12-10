@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -8,8 +9,8 @@ SKILL_ROOT = Path(__file__).parent.parent.parent  # scripts/watchlist/prefetch.p
 SCRIPTS_DIR = SKILL_ROOT / 'scripts/watchlist'
 
 TASKS = [
-    ["python3", str(SCRIPTS_DIR / "msc_watchlist_export.py")],
-    ["python3", str(SCRIPTS_DIR / "msc_watchlist_latest_tbmt.py"), "-n", "100"],
+    [sys.executable, str(SCRIPTS_DIR / "msc_watchlist_export.py")],
+    [sys.executable, str(SCRIPTS_DIR / "msc_watchlist_latest_tbmt.py"), "-n", "100"],
 ]
 
 

@@ -3,6 +3,7 @@ import argparse
 import json
 import sqlite3
 import subprocess
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -16,6 +17,8 @@ def now_iso():
 
 
 def run_json(cmd):
+    if cmd and cmd[0] == 'python3':
+        cmd = [sys.executable] + cmd[1:]
     p = subprocess.run(cmd, capture_output=True, text=True)
     if p.returncode != 0:
         raise RuntimeError((p.stderr or p.stdout or f'cmd failed: {p.returncode}').strip())

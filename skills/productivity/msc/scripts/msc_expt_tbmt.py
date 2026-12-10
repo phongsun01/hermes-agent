@@ -5,6 +5,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -27,7 +28,7 @@ def safe_filename(ib: str, payload: dict) -> str:
 
 
 def run_detail(ib: str, token: str = "", cookie: str = "") -> dict:
-    cmd = ["python3", DETAIL_SCRIPT, "--ib", ib]
+    cmd = [sys.executable, DETAIL_SCRIPT, "--ib", ib]
     env = os.environ.copy()
     if token:
         env["MSC_SESSION_TOKEN"] = token

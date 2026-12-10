@@ -1,6 +1,6 @@
 ---
 name: cc
-description: Quản lý công văn đến/đi trên cổng congchuc.quangninh.gov.vn (Quảng Ninh) - xem danh sách VB mới, kết thúc hoặc chuyển xử lý, tải đính kèm, tóm tắt, soạn dự thảo, hiệu đính chính tả/văn phong, tìm văn bản đi, theo dõi văn bản đi. Dùng khi người dùng gõ /cc (list, list web, end, end all, tai, tomtat, duthao, hieudinh, sualoi, vbdi, theodoi, help) HOẶC nói tự nhiên như "kết thúc giúp anh văn bản số 2534", "có công văn mới không", "tóm tắt VB 2497", "tải file đính kèm văn bản 2490", "soạn dự thảo trả lời", "soát lỗi file này", "tìm văn bản đi số 188" - kể cả khi người dùng không nhắc tới "cc" hay "công chức".
+description: Quản lý công văn đến/đi trên cổng congchuc.quangninh.gov.vn (Quảng Ninh) - xem danh sách VB mới, kết thúc hoặc chuyển xử lý, tải đính kèm, tóm tắt, soạn dự thảo, hiệu đính chính tả/văn phong, tìm văn bản đi, theo dõi văn bản đi, nhập văn bản dự thảo tự động. Dùng khi người dùng gõ /cc (list, list web, end, end all, tai, tomtat, duthao, hieudinh, sualoi, vbdi, vbdi-nhap, theodoi, help) HOẶC nói tự nhiên như "kết thúc giúp anh văn bản số 2534", "có công văn mới không", "tóm tắt VB 2497", "tải file đính kèm văn bản 2490", "soạn dự thảo trả lời", "soát lỗi file này", "tìm văn bản đi số 188", "nhập văn bản dự thảo lên cổng" - kể cả khi người dùng không nhắc tới "cc" hay "công chức".
 version: 2.1.0
 author: Hermes Agent
 metadata:
@@ -34,6 +34,7 @@ metadata:
 | `/cc hieudinh <số>` | `congchuc_editor.py --so-den <số> --zalo` |
 | `/cc sualoi <đường_dẫn>` | `congchuc_editor.py --file-path <đường_dẫn> --zalo` |
 | `/cc vbdi <từ_khóa>` | `congchuc_vbdi_search.py <từ_khóa>` |
+| `/cc vbdi-nhap <file>` | `congchuc_vbdi_nhap.py <file> [--trich-yeu "..."] [--save]` |
 | `/cc theodoi <số>` | `uv run python /opt/data/skills/cc/lib/cc_router.py "v1\|cc\|run\|theodoi\|<số>"` |
 | `/cc help` | trả lời ngay bằng bảng này |
 
@@ -96,7 +97,13 @@ Báo đang tìm, chạy lệnh, trả danh sách theo định dạng chung kèm 
 ### 1.9 `/cc theodoi <số>`
 Lệnh gọi router theo định dạng callback ở bảng trên; nó ghi văn bản vào danh sách theo dõi và cron quét văn bản đi sẽ báo khi thấy. Chuyển nguyên văn kết quả router cho người dùng.
 
-### 1.10 Chuyển xử lý (nâng cao, chưa có slash command)
+### 1.10 `/cc vbdi-nhap <đường_dẫn> [--trich-yeu "..."] [--save]`
+- Tự động nhập văn bản dự thảo lên cổng (`Default.aspx?tabid=1119`). Nhận file `.docx` (tự chuyển sang `.pdf` qua `soffice` hoặc Word COM trên Windows và gợi ý trích yếu) hoặc `.pdf` trực tiếp. File `.doc` cũ cần chuyển sang `.docx` trước.
+- **Quy tắc an toàn**: Luôn chạy bản xem trước (KHÔNG truyền `--save`) trước để điền sẵn đơn vị, loại văn bản (`Công văn`), trích yếu và tải PDF lên ô `"Tệp nội dung dự thảo"`, rồi dừng ở `BẢN XEM TRƯỚC (chưa ghi)`. Gửi bản xem trước cho người dùng xác nhận; chỉ chạy lại với `--save` sau khi người dùng đồng ý rõ ràng (khi đó script bấm `"Ghi lại"` đúng 1 lần và chờ `"Thêm mới thành công"`).
+- Có thể thêm `--prep-only` để chỉ chuyển `.docx` $\to$ `.pdf` và xuất JSON gợi ý trích yếu mà không mở cổng; `--doc-type` để đổi loại văn bản; `--manual-login --headed` nếu muốn tự đăng nhập tay trên cửa sổ trình duyệt thay vì dùng `CONGVAN_USER`/`CONGVAN_PASS`.
+- Lưu ý: `Mã tài liệu` không phải số/ký hiệu văn bản đi; số văn bản đi (nếu có) xem ở sổ văn bản đi `tabid=1121` (`/cc vbdi` hoặc `/cc theodoi`).
+
+### 1.11 Chuyển xử lý (nâng cao, chưa có slash command)
 Chỉ khi người dùng yêu cầu rõ ràng "chuyển VB <số> cho <đơn vị>": xác nhận lại đơn vị nhận trước khi chạy:
 `uv run python /opt/data/skills/cc/scripts/congchuc_action.py chuyen <số> "<đơn_vị_nhận> [bút phê]"`
 (token đầu tiên là đơn vị nhận, phần còn lại là bút phê). Nếu ✅ thì đồng bộ `congvan_status.py wip <số>` (chuyển xử lý là `wip`, không phải `done`).

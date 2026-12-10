@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +13,8 @@ ROUTER = str(Path(__file__).resolve().parent / "msc_mvp_router.py")
 
 
 def _run(cmd: list[str]) -> tuple[int, str, str]:
+    if cmd and cmd[0] == "python3":
+        cmd = [sys.executable] + cmd[1:]
     p = subprocess.run(cmd, capture_output=True, text=True)
     return p.returncode, (p.stdout or "").strip(), (p.stderr or "").strip()
 
