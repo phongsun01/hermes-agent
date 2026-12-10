@@ -67,15 +67,24 @@ def _make_mock_page(*, saved_ok: bool = True, has_file_input: bool = True, has_s
     success_loc = _make_mock_locator(count=1 if saved_ok else 0)
     thoat_loc = _make_mock_locator(count=1, visible=True)
 
-    def _locator(selector):
+    save_btn = _make_mock_locator(count=1)
+    page.get_by_role.return_value = save_btn
+
+    def _locator(selector, **_kwargs):
         if selector == "input[type=file]":
             return file_loc
+        if selector == "input[id$='radAsyncUploadfile0'], input.ruFileInput":
+            return _make_mock_locator(count=0)
         if selector == "select":
             return select_loc
-        if selector == "text=Thêm mới thành công":
-            return success_loc
+        if selector == "[id$='btnSave']":
+            return save_btn
+        if selector == "[id$='btnChuyen']":
+            return _make_mock_locator(count=0)
         if selector == "text=Thoát":
             return thoat_loc
+        if selector.startswith("text="):
+            return success_loc
         return _make_mock_locator(count=1)
 
     page.locator.side_effect = _locator
@@ -86,9 +95,6 @@ def _make_mock_page(*, saved_ok: bool = True, has_file_input: bool = True, has_s
         "Trích yếu": _make_mock_locator(count=1),
     }
     page.get_by_label.side_effect = lambda lbl, exact=False: label_map.get(lbl, _make_mock_locator(count=0))
-
-    save_btn = _make_mock_locator(count=1)
-    page.get_by_role.return_value = save_btn
     return page, save_btn, file_input, label_map["Trích yếu"]
 
 
@@ -119,6 +125,36 @@ def test_goi_y_trich_yeu_prefers_vv_and_skips_headers(mod, monkeypatch, tmp_path
         ]),
     )
     assert mod.goi_y_trich_yeu(docx_file) == "Báo cáo kết quả kiểm tra quý IV"
+
+
+def test_detect_doc_type_and_trich_yeu_for_quyet_dinh(mod, monkeypatch, tmp_path):
+    docx_file = tmp_path / "qd.docx"
+    docx_file.write_bytes(b"fake")
+
+    monkeypatch.setitem(
+        sys.modules,
+        "docx",
+        _make_fake_docx_module([
+            "SỞ Y TẾ TỈNH QUẢNG NINH",
+            "BỆNH VIỆN SẢN NHI QUẢNG NINH",
+            "QUYẾT ĐỊNH",
+            "Về việc ban hành quy chế làm việc",
+            "GIÁM ĐỐC BỆNH VIỆN",
+        ]),
+    )
+    assert mod.detect_doc_type(docx_file) == "Quyết định"
+    assert mod.goi_y_trich_yeu(docx_file) == "Về việc ban hành quy chế làm việc"
+
+    monkeypatch.setitem(
+        sys.modules,
+        "docx",
+        _make_fake_docx_module([
+            "BỆNH VIỆN SẢN NHI QUẢNG NINH",
+            "Kính gửi: Sở Y tế Quảng Ninh",
+            "Căn cứ Quyết định số 10/QĐ-SYT ngày 01/01/2026...",
+        ]),
+    )
+    assert mod.detect_doc_type(docx_file) == "Công văn"
 
 
 def test_prepare_document_rejects_missing_and_legacy_doc(mod, tmp_path):
@@ -345,9 +381,9 @@ def test_run_playwright_flow_auto_login_saves_storage_and_submits(mod, monkeypat
         "password": "p1",
         "default_unit": "2256",
     }
-    info = {"pdf": str(pdf_file), "pages": 1}
+    info = {"pdf": str(pdf_file), "pages": 1, "loai_van_ban_goi_y": "Quyết định"}
 
-    rc = mod.run_playwright_flow(args, info, "V/v auto login", cfg)
+    rc = mod.run_playwright_flow(args, info, "Về việc ban hành quy chế", cfg)
     assert rc == 0
     page.fill.assert_any_call("#IDToken1", "u1")
     page.fill.assert_any_call("#IDToken2", "p1")
@@ -356,8 +392,324 @@ def test_run_playwright_flow_auto_login_saves_storage_and_submits(mod, monkeypat
     save_btn.click.assert_not_called()
 
 
+def test_select_doc_type_matches_quyet_dinh_case_insensitive(mod):
+    select_opt_loc = MagicMock()
+    select_opt_loc.all_text_contents.return_value = ["Công văn", " Quyết định ", "Tờ trình"]
+    select_item = MagicMock()
+    select_item.locator.return_value = select_opt_loc
+    select_loc = _make_mock_locator(all_items=[select_item])
+
+    page = MagicMock()
+    page.locator.return_value = select_loc
+
+    mod.select_doc_type(page, "quyết định")
+    select_item.select_option.assert_called_once_with(label=" Quyết định ")
+
+
 def test_skill_md_documents_vbdi_nhap_and_safety_gate():
     content = SKILL_MD.read_text(encoding="utf-8")
     assert "congchuc_vbdi_nhap.py" in content
     assert "/cc vbdi-nhap" in content
     assert "--save" in content
+
+
+def test_click_chuyen_and_confirm_accepts_radconfirm(mod):
+    page = MagicMock()
+    chuyen_btn = _make_mock_locator(count=1)
+    rw_dialog = _make_mock_locator(count=1)
+    ok_btn = _make_mock_locator(count=1)
+    ok_btn.filter.return_value = ok_btn
+
+    def _locator(selector, **_kwargs):
+        if selector == "[id$='btnChuyen']":
+            return chuyen_btn
+        if selector == ".rwDialogPopup, .rwDialog":
+            return rw_dialog
+        return ok_btn
+
+    page.locator.side_effect = _locator
+    assert mod.click_chuyen_and_confirm(page) is True
+    chuyen_btn.click.assert_called_once()
+    ok_btn.click.assert_called_once()
+
+
+def test_open_draft_from_1307_opens_matching_ma_tai_lieu(mod):
+    page = MagicMock()
+    link = _make_mock_locator(count=1)
+    link.inner_text.return_value = "1430/DT-SNQN"
+    page.locator.return_value = link
+
+    chosen = mod.open_draft_from_1307(page, "https://congchuc.quangninh.gov.vn", "1430/DT-SNQN")
+    assert chosen == "1430/DT-SNQN"
+    page.goto.assert_called_once_with(
+        "https://congchuc.quangninh.gov.vn/Default.aspx?tabid=1307",
+        wait_until="domcontentloaded",
+        timeout=45000,
+    )
+    link.click.assert_called_once()
+
+
+def test_select_nguoi_nhan_chu_tri_checks_checkbox_without_submitting(mod, capsys):
+    page = MagicMock()
+    tab = _make_mock_locator(count=1)
+    expand_btn = _make_mock_locator(count=1)
+    group_row = _make_mock_locator(count=1)
+    group_row.locator.return_value = expand_btn
+
+    chu_tri_cb = MagicMock()
+    chu_tri_cb.first = chu_tri_cb
+    chu_tri_cb.is_checked.side_effect = [False, True]
+    person_row = _make_mock_locator(count=1)
+    person_row.filter.return_value = person_row
+    person_row.locator.return_value = chu_tri_cb
+
+    def _locator(selector, **_kwargs):
+        if selector == "a.rtsLink":
+            return tab
+        if selector == "tr.rgGroupHeader":
+            return group_row
+        return person_row
+
+    page.locator.side_effect = _locator
+    ok = mod.select_nguoi_nhan_chu_tri(page, "Phòng Tổ chức hành chính", "Nguyễn Thị Phương Quỳnh")
+    out = capsys.readouterr().out
+    assert ok is True
+    tab.click.assert_called_once()
+    expand_btn.click.assert_called_once()
+    chu_tri_cb.check.assert_called_once()
+    assert "chưa ấn nút 'Chuyển' cuối cùng" in out
+
+
+def test_recipients_cache_per_unit_and_accent_insensitive_match(mod, tmp_path):
+    cache_path = mod.get_recipients_cache_path(str(tmp_path))
+    mod.update_unit_recipients_cache(
+        cache_path,
+        "2256",
+        ["Phòng Tổ chức hành chính", "Phòng Kế hoạch tổng hợp"],
+        {
+            "Phòng Tổ chức hành chính": ["Nguyễn Thị Phương Quỳnh", "Nguyễn Văn Hùng"],
+            "Phòng Kế hoạch tổng hợp": ["Trần Văn Hùng"],
+        },
+    )
+    mod.update_unit_recipients_cache(
+        cache_path,
+        "226",
+        ["Văn phòng Sở"],
+        {"Văn phòng Sở": ["Lê Thị Mai"]},
+    )
+
+    loaded = mod.load_recipients_cache(cache_path)
+    assert "2256" in loaded and "226" in loaded
+    assert loaded["226"]["phong_ban"] == ["Văn phòng Sở"]
+
+    dept, person = mod.resolve_recipient_from_cache(loaded["2256"], "to chuc hanh chinh", "quynh")
+    assert dept == "Phòng Tổ chức hành chính"
+    assert person == "Nguyễn Thị Phương Quỳnh"
+
+    with pytest.raises(ValueError, match="2 người nhận khớp"):
+        mod.resolve_recipient_from_cache(loaded["2256"], "", "hung")
+
+
+def test_select_nguoi_nhan_department_only_and_phoihop_role(mod):
+    page = MagicMock()
+    tab = _make_mock_locator(count=1)
+    cb = MagicMock()
+    cb.first = cb
+    cb.is_checked.side_effect = [False, True]
+    dept_row = _make_mock_locator(count=1)
+    dept_row.filter.return_value = dept_row
+    dept_row.locator.return_value = cb
+
+    def _locator(selector, **_kwargs):
+        if selector == "a.rtsLink":
+            return tab
+        return dept_row
+
+    page.locator.side_effect = _locator
+    ok = mod.select_nguoi_nhan(page, phong_ban="Phòng Tổ chức hành chính", nguoi_nhan="", vai_tro="phoihop")
+    assert ok is True
+    cb.check.assert_called_once()
+
+
+def test_main_list_recipients_uses_cache_without_playwright(mod, monkeypatch, tmp_path, capsys):
+    home = tmp_path / ".hermes"
+    home.mkdir()
+    monkeypatch.setenv("HERMES_HOME", str(home))
+    monkeypatch.setenv("CONGVAN_UNIT", "2256")
+    cache_path = mod.get_recipients_cache_path(str(home))
+    mod.update_unit_recipients_cache(
+        cache_path,
+        "2256",
+        ["Phòng Tổ chức hành chính"],
+        {"Phòng Tổ chức hành chính": ["Nguyễn Thị Phương Quỳnh"]},
+    )
+    flow_mock = MagicMock()
+    monkeypatch.setattr(mod, "run_playwright_flow", flow_mock)
+
+    rc = mod.main(["--list-recipients"])
+    assert rc == 0
+    flow_mock.assert_not_called()
+    data = json.loads(capsys.readouterr().out)
+    assert data["unit"] == "2256"
+    assert data["nguoi_dung"]["Phòng Tổ chức hành chính"] == ["Nguyễn Thị Phương Quỳnh"]
+
+
+def _make_fake_docx_with_tables(paragraphs: list[str], table_cells: list[str]):
+    fake_docx = types.ModuleType("docx")
+
+    class _FakeDoc:
+        def __init__(self, _path):
+            self.paragraphs = [types.SimpleNamespace(text=t) for t in paragraphs]
+            cell_objs = [types.SimpleNamespace(text=c) for c in table_cells]
+            self.tables = [types.SimpleNamespace(rows=[types.SimpleNamespace(cells=cell_objs)])]
+
+    fake_docx.Document = _FakeDoc
+    return fake_docx
+
+
+def test_extract_doc_date_handles_full_partial_and_empty_dates(mod, monkeypatch, tmp_path):
+    docx_file = tmp_path / "date.docx"
+    docx_file.write_bytes(b"fake")
+
+    # Full date inside header table
+    monkeypatch.setitem(
+        sys.modules,
+        "docx",
+        _make_fake_docx_with_tables(
+            ["V/v báo cáo"],
+            ["BỆNH VIỆN SẢN NHI QUẢNG NINH", "Quảng Ninh, ngày 09 tháng 12 năm 2026"],
+        ),
+    )
+    assert mod.extract_doc_date(docx_file) == {
+        "day": 9,
+        "month": 12,
+        "year": 2026,
+        "raw": "ngày 09 tháng 12 năm 2026",
+    }
+
+    # Missing day only
+    monkeypatch.setitem(
+        sys.modules,
+        "docx",
+        _make_fake_docx_module(["Quảng Ninh, ngày ... tháng 11 năm 2026"]),
+    )
+    assert mod.extract_doc_date(docx_file) == {
+        "day": None,
+        "month": 11,
+        "year": 2026,
+        "raw": "ngày ... tháng 11 năm 2026",
+    }
+
+    # Missing day and month
+    monkeypatch.setitem(
+        sys.modules,
+        "docx",
+        _make_fake_docx_module(["Quảng Ninh, ngày   tháng   năm 2026"]),
+    )
+    assert mod.extract_doc_date(docx_file) == {
+        "day": None,
+        "month": None,
+        "year": 2026,
+        "raw": "ngày   tháng   năm 2026",
+    }
+
+    # All missing
+    monkeypatch.setitem(
+        sys.modules,
+        "docx",
+        _make_fake_docx_module(["Quảng Ninh, ngày ... tháng ... năm ..."]),
+    )
+    assert mod.extract_doc_date(docx_file) == {
+        "day": None,
+        "month": None,
+        "year": None,
+        "raw": "ngày ... tháng ... năm ...",
+    }
+
+
+def test_resolve_doc_date_all_cases(mod):
+    assert mod.resolve_doc_date(
+        {"day": 9, "month": 12, "year": 2026},
+        default_page_date="10/12/2026",
+    ) == ("09/12/2026", "trích từ văn bản dự thảo")
+
+    val_day, note_day = mod.resolve_doc_date(
+        {"day": None, "month": 11, "year": 2026},
+        default_page_date="10/12/2026",
+    )
+    assert val_day == "10/11/2026"
+    assert "trống ngày" in note_day
+
+    val_dm, note_dm = mod.resolve_doc_date(
+        {"day": None, "month": None, "year": 2025},
+        default_page_date="10/12/2026",
+    )
+    assert val_dm == "10/12/2025"
+    assert "trống ngày, tháng" in note_dm
+
+    val_empty, note_empty = mod.resolve_doc_date(
+        {"day": None, "month": None, "year": None},
+        default_page_date="10/12/2026",
+    )
+    assert val_empty == "10/12/2026"
+    assert "giữ mặc định" in note_empty
+
+    assert mod.resolve_doc_date(
+        {"day": None, "month": None, "year": None},
+        override_date="5/12/2026",
+        default_page_date="10/12/2026",
+    ) == ("05/12/2026", "theo --ngay")
+
+    with pytest.raises(ValueError, match="--ngay"):
+        mod.resolve_doc_date({}, override_date="2026-12-05")
+
+
+def test_submit_draft_updates_date_when_extracted_differs(mod, tmp_path):
+    pdf_file = tmp_path / "sample.pdf"
+    pdf_file.write_bytes(b"%PDF-1.4\n")
+    page, _, _, _ = _make_mock_page()
+
+    rc = mod.submit_draft(
+        page,
+        base_url="https://congchuc.quangninh.gov.vn",
+        pdf_path=pdf_file,
+        pages=1,
+        trich_yeu="V/v kiểm tra ngày",
+        date_parts={"day": 9, "month": 12, "year": 2026},
+        save=False,
+    )
+    assert rc == 0
+    page.evaluate.assert_called_once()
+
+
+def test_select_nguoi_nhan_confirm_chuyen_gate(mod):
+    page = MagicMock()
+    page.url = "https://congchuc.quangninh.gov.vn/Default.aspx?tabid=1119"
+    tab = _make_mock_locator(count=1)
+    cb = MagicMock()
+    cb.first = cb
+    cb.is_checked.side_effect = [False, True]
+    dept_row = _make_mock_locator(count=1)
+    dept_row.filter.return_value = dept_row
+    dept_row.locator.return_value = cb
+    final_btn = _make_mock_locator(count=1)
+
+    def _locator(selector, **_kwargs):
+        if selector == "a.rtsLink":
+            return tab
+        if selector == "[id$='btnChuyen']":
+            return final_btn
+        return dept_row
+
+    page.locator.side_effect = _locator
+    ok = mod.select_nguoi_nhan(
+        page,
+        phong_ban="Phòng Tổ chức hành chính",
+        nguoi_nhan="",
+        vai_tro="chutri",
+        confirm_chuyen=True,
+    )
+    assert ok is True
+    final_btn.click.assert_called_once()
+
+
