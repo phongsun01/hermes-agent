@@ -28,6 +28,38 @@ try:
 except ImportError:
     HAS_PLAYWRIGHT = False
 
+
+def _launch_chromium(p, **kwargs):
+    """Launch Chromium using Hermes's installed binary if available."""
+    if "executable_path" not in kwargs:
+        exe = None
+        try:
+            from hermes_cli.browser_runtime import chromium_executable
+            exe = chromium_executable()
+        except Exception:
+            pass
+        if not exe and os.path.isfile("/etc/hermes/chromium-executable-path"):
+            try:
+                with open("/etc/hermes/chromium-executable-path", "r", encoding="utf-8-sig") as f:
+                    exe = f.read().strip()
+            except OSError:
+                exe = None
+        if not exe:
+            import glob
+            root = os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "/opt/hermes/tools")
+            for pat in (
+                os.path.join(root, "chromium-*", "chrome-linux64", "chrome"),
+                os.path.join(root, "chromium-*", "chrome-linux", "chrome"),
+                os.path.join(root, "chromium-*", "chrome-win64", "chrome.exe"),
+            ):
+                matches = sorted(glob.glob(pat))
+                if matches and os.path.isfile(matches[0]):
+                    exe = matches[0]
+                    break
+        if exe and os.path.isfile(exe):
+            kwargs["executable_path"] = exe
+    return p.chromium.launch(**kwargs)
+
 # === CONFIG ===
 _hermes_home = os.environ.get("HERMES_HOME", os.path.expanduser("~/.hermes"))
 _env_path = os.path.join(_hermes_home, ".env")
@@ -536,8 +568,8 @@ def pw_get_documents():
     for attempt in range(1, MAX_RETRIES + 1):
         try:
             with sync_playwright() as p:
-                browser = p.chromium.launch(
-                    headless=True, args=["--no-sandbox"]
+                browser = _launch_chromium(
+                    p, headless=True, args=["--no-sandbox"]
                 )
                 
                 context = None
@@ -1176,7 +1208,7 @@ def download_attachments_for_docs(new_docs, state, state_dir):
         
         print("[ATTACHMENT] Launching Playwright...", file=sys.stderr)
         with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
+            browser = _launch_chromium(p, headless=True, args=["--no-sandbox"])
             
             # Use saved storage_state from pw_get_documents to skip re-login
             # Use saved storage_state from pw_get_documents to skip re-login
@@ -1422,7 +1454,7 @@ def fetch_vai_tro_for_docs(new_docs, state):
     try:
         from playwright.sync_api import sync_playwright
         with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True, args=["--no-sandbox"])
+            browser = _launch_chromium(p, headless=True, args=["--no-sandbox"])
             
             if os.path.exists(STORAGE_STATE_FILE):
                 login_context = browser.new_context(storage_state=STORAGE_STATE_FILE)

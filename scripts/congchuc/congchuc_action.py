@@ -90,7 +90,23 @@ def execute_action(action_type, so_den, extra_args):
     STORAGE_STATE_FILE = os.path.join(_hermes_home, "cron", "cong-van-den", ".playwright_storage.json")
     
     p = sync_playwright().start()
-    browser = p.chromium.launch(headless=True, args=["--no-sandbox"])
+    launch_kwargs = {"headless": True, "args": ["--no-sandbox"]}
+    try:
+        from hermes_cli.browser_runtime import chromium_executable
+        exe = chromium_executable()
+        if exe and os.path.isfile(exe):
+            launch_kwargs["executable_path"] = exe
+    except Exception:
+        pass
+    if "executable_path" not in launch_kwargs and os.path.isfile("/etc/hermes/chromium-executable-path"):
+        try:
+            with open("/etc/hermes/chromium-executable-path", "r", encoding="utf-8-sig") as f:
+                exe = f.read().strip()
+            if exe and os.path.isfile(exe):
+                launch_kwargs["executable_path"] = exe
+        except OSError:
+            pass
+    browser = p.chromium.launch(**launch_kwargs)
     
     screenshot_dir = os.path.join(_hermes_home, "cron", "cong-van-den", "attachments", so_den)
     os.makedirs(screenshot_dir, exist_ok=True)

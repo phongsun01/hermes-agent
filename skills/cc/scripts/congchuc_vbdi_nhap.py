@@ -1231,6 +1231,14 @@ def _run_authenticated_session(pw, cfg: dict, args: argparse.Namespace, work_fn)
     unit = args.unit or cfg["default_unit"]
     proxy = proxy_from_env()
     launch_args = ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"]
+    launch_kwargs = {}
+    try:
+        from lock_playwright import resolve_chromium_executable
+        exe = resolve_chromium_executable()
+        if exe:
+            launch_kwargs["executable_path"] = exe
+    except Exception:
+        pass
 
     use_manual = args.manual_login or not (cfg["username"] and cfg["password"])
     if use_manual:
@@ -1240,6 +1248,7 @@ def _run_authenticated_session(pw, cfg: dict, args: argparse.Namespace, work_fn)
             headless=not args.headed,
             proxy=proxy,
             args=launch_args,
+            **launch_kwargs,
         )
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
         try:
@@ -1254,7 +1263,7 @@ def _run_authenticated_session(pw, cfg: dict, args: argparse.Namespace, work_fn)
             ctx.close()
 
     storage_file = Path(cfg["hermes_home"]) / "cron" / "cong-van-den" / ".playwright_storage.json"
-    browser = pw.chromium.launch(headless=not args.headed, proxy=proxy, args=launch_args)
+    browser = pw.chromium.launch(headless=not args.headed, proxy=proxy, args=launch_args, **launch_kwargs)
     ctx = None
     try:
         if storage_file.is_file():

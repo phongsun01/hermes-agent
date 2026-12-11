@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import os
 import sys
+import glob
 import time
 import fcntl
 import contextlib
@@ -46,12 +47,50 @@ def lock_playwright_session(timeout=60, poll_interval=1):
                 pass
         lock_file.close()
 
+def resolve_chromium_executable():
+    """Resolve Chromium binary path from Hermes runtime, baked Docker path, or PLAYWRIGHT_BROWSERS_PATH."""
+    try:
+        from hermes_cli.browser_runtime import chromium_executable
+        exe = chromium_executable()
+        if exe and os.path.isfile(exe):
+            return exe
+    except Exception:
+        pass
+
+    baked = "/etc/hermes/chromium-executable-path"
+    if os.path.isfile(baked):
+        try:
+            with open(baked, "r", encoding="utf-8-sig") as f:
+                exe = f.read().strip()
+            if exe and os.path.isfile(exe):
+                return exe
+        except OSError:
+            pass
+
+    browsers_root = os.environ.get("PLAYWRIGHT_BROWSERS_PATH", "/opt/hermes/tools")
+    if os.path.isdir(browsers_root):
+        patterns = [
+            os.path.join(browsers_root, "chromium-*", "chrome-linux64", "chrome"),
+            os.path.join(browsers_root, "chromium-*", "chrome-linux", "chrome"),
+            os.path.join(browsers_root, "chromium_headless_shell-*", "chrome-headless-shell-linux64", "chrome-headless-shell"),
+            os.path.join(browsers_root, "chromium-*", "chrome-win64", "chrome.exe"),
+        ]
+        for pattern in patterns:
+            for match in sorted(glob.glob(pattern)):
+                if os.path.isfile(match):
+                    return match
+    return None
+
 @contextlib.contextmanager
-def launch_browser_locked(playwright, headless=True, args=None, timeout=60):
+def launch_browser_locked(playwright, headless=True, args=None, timeout=60, **launch_kwargs):
     if args is None:
         args = ['--no-sandbox']
+    if "executable_path" not in launch_kwargs:
+        exe = resolve_chromium_executable()
+        if exe:
+            launch_kwargs["executable_path"] = exe
     with lock_playwright_session(timeout=timeout):
-        browser = playwright.chromium.launch(headless=headless, args=args)
+        browser = playwright.chromium.launch(headless=headless, args=args, **launch_kwargs)
         try:
             yield browser
         finally:

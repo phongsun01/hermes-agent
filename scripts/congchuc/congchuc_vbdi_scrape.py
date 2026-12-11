@@ -91,7 +91,23 @@ def pw_get_documents():
     for attempt in range(1, MAX_RETRIES + 1):
         try:
             with sync_playwright() as p:
-                browser = p.chromium.launch(headless=True, args=["--no-sandbox"])
+                launch_kwargs = {"headless": True, "args": ["--no-sandbox"]}
+                try:
+                    from hermes_cli.browser_runtime import chromium_executable
+                    exe = chromium_executable()
+                    if exe and os.path.isfile(exe):
+                        launch_kwargs["executable_path"] = exe
+                except Exception:
+                    pass
+                if "executable_path" not in launch_kwargs and os.path.isfile("/etc/hermes/chromium-executable-path"):
+                    try:
+                        with open("/etc/hermes/chromium-executable-path", "r", encoding="utf-8-sig") as f:
+                            exe = f.read().strip()
+                        if exe and os.path.isfile(exe):
+                            launch_kwargs["executable_path"] = exe
+                    except OSError:
+                        pass
+                browser = p.chromium.launch(**launch_kwargs)
                 
                 context = None
                 session_reused = False
